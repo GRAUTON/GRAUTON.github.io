@@ -33,13 +33,14 @@
   <div class="sources">
     <a href="https://www.bcb.gov.br/controleinflacao/historicotaxasjuros" target="_blank" rel="noopener">Banco Central · Meta Selic ↗</a>
     <a href="https://www.tesouroemfoco.com/api/" target="_blank" rel="noopener">Tesouro em Foco · API independente ↗</a>
+    <a href="https://jurosfuturos.com/" target="_blank" rel="noopener">Juros Futuros · DI1F32 ↗</a>
     <a href="https://br.advfn.com/bolsa-de-valores/bmf/DI1F32/grafico/streaming" target="_blank" rel="noopener">ADVFN · DI1F32 ↗</a>
     <a href="https://www.tesourodireto.com.br/produtos/dados-sobre-titulos/rendimento-dos-titulos" target="_blank" rel="noopener">Conferir no Tesouro Direto ↗</a>
     <a href="https://docs.awesomeapi.com.br/api-de-moedas" target="_blank" rel="noopener">AwesomeAPI · USD/BRL ↗</a>
     <a href="https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes" target="_blank" rel="noopener">Banco Central · PTAX ↗</a>
     <a href="https://www.binance.com/pt-BR/trade/BTC_USDT?type=spot" target="_blank" rel="noopener">Binance · BTC/USDT ↗</a>
   </div>
-  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: fonte atualizada de hora em hora durante o pregão. DI: último valor conhecido do pregão de 30/11/2026, pela Juros Futuros, gravado neste arquivo. Este cartão não atualiza automaticamente, porque as fontes do DI1F32 exigem um servidor. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as demais fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
+  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: fonte atualizada de hora em hora durante o pregão. DI: última taxa negociada do DI1F32, publicada em di.json a cada 15 minutos a partir da Juros Futuros, com ADVFN e Taxas do Tesouro como reservas. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
 </footer>
 </main>
 <script>
@@ -233,16 +234,42 @@ function td(id, title, label) {
   );
 }
 
+function validDi(x) {
+  const row = x?.rows?.find((t) => t.ticker === "DI1F32");
+  return !!row && Number.isFinite(Number(row.rate)) && Number.isFinite(Number(row.previous_rate));
+}
+
+async function loadDi() {
+  const data = await marketJson("./di.json?t=" + Date.now());
+  if (!validDi(data)) throw Error("DI inválido");
+  const row = data.rows.find((t) => t.ticker === "DI1F32");
+  const session =
+    data.date ||
+    (typeof data.tradeDate === "string" ? data.tradeDate.split("-").reverse().join("/") : "");
+  return {
+    date: session,
+    time: data.time || null,
+    source: data.source || "Juros Futuros",
+    fetchedAt: Number.isFinite(Date.parse(data.fetchedAt)) ? data.fetchedAt : null,
+    previousLabel: data.previousLabel || "Ajuste anterior",
+    fixed: false,
+    rows: [
+      {
+        ticker: "DI1F32",
+        rate: Number(row.rate),
+        previous_rate: Number(row.previous_rate),
+        volume: row.volume == null || row.volume === "" || !Number.isFinite(Number(row.volume)) ? null : Number(row.volume),
+      },
+    ],
+  };
+}
+
 function di(ticker, year) {
   const x = s.di?.rows.find((t) => t.ticker === ticker);
-  const v = x && Number.isFinite(x.previous_rate) ? (x.rate - x.previous_rate) * 100 : null;
-  const fixedNote = s.di?.fixed
-    ? '<br><span style="color:var(--gold)">Valor fixo, sem atualização automática.</span>'
-    : "";
-  const when = s.di
-    ? s.di.fixed
-      ? "Pregão: " + esc(s.di.date)
-      : "Pregão: " + esc(s.di.date) + " · " + esc(s.di.time || (s.di.daily ? "fechamento diário" : "—")) + " Brasília"
+  const v = x && Number.isFinite(Number(x.previous_rate)) ? (Number(x.rate) - Number(x.previous_rate)) * 100 : null;
+  const when = s.di ? "Pregão: " + esc(s.di.date || "—") : "";
+  const sourceLine = s.di
+    ? esc(s.di.source || "Juros Futuros") + (s.di.fetchedAt ? " · " + esc(date(s.di.fetchedAt)) : "")
     : "";
   return (
     '<article class="card"><div class="eyebrow">DI FUTURO · ' +
@@ -263,9 +290,7 @@ function di(ticker, year) {
     ) +
     row("Contratos negociados", x?.volume != null ? fmt(x.volume, 0) : "—") +
     '</div><div class="stamp">' +
-    (s.di
-      ? when + "<br>" + esc(s.di.source || "Taxas do Tesouro") + fixedNote
-      : "Aguardando fonte") +
+    (s.di ? when + "<br>" + sourceLine : "Aguardando fonte") +
     "</div></article>"
   );
 }
@@ -351,7 +376,7 @@ try {
 } catch {
   s = {};
 }
-s.di = FIXED_DI;
+if (!validDi(s.di)) s.di = FIXED_DI;
 
 async function refresh() {
   if (busy) return;
@@ -407,6 +432,13 @@ async function refresh() {
           errors.ipca = true;
         }
       })(),
+      (async () => {
+        try {
+          d.di = await loadDi();
+        } catch {
+          errors.di = true;
+        }
+      })(),
     ]);
 
     if (d.selic) s.selic = d.selic;
@@ -426,7 +458,8 @@ async function refresh() {
         retained.push(k);
       }
     }
-    s.di = FIXED_DI;
+    if (d.di) s.di = d.di;
+    else if (!validDi(s.di)) s.di = FIXED_DI;
 
     try {
       localStorage.setItem("radar-quotes-v1", JSON.stringify(s));
@@ -446,6 +479,7 @@ async function refresh() {
                 usd: "Dólar indisponível.",
                 btc: "Bitcoin indisponível.",
                 ipca: "IPCA indisponível.",
+                di: "DI indisponível.",
                 storage: "Armazenamento indisponível.",
               })[k]
           )

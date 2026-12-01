@@ -1,0 +1,31 @@
+name: DI1F32
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  di:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch DI1F32
+        run: python3 scripts/update_di.py
+
+      - name: Publish di.json
+        run: |
+          if [ -z "$(git status --porcelain -- di.json)" ]; then
+            echo "di.json unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add di.json
+          git commit -m "Atualiza DI1F32"
+          git push

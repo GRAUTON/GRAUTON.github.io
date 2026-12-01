@@ -101,11 +101,11 @@ const money = (v) =>
   v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const esc = (x) =>
   String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const date = (x) =>
+const date = (x, seconds = false) =>
   new Date(x).toLocaleString("pt-BR", {
     timeZone: "America/Sao_Paulo",
     dateStyle: "short",
-    timeStyle: "short",
+    timeStyle: seconds ? "medium" : "short",
   }) + " Brasília";
 
 function validTreasury(x) {
@@ -470,6 +470,7 @@ function render() {
 
 let s = {};
 let busy = false;
+let queued = false;
 let last = 0;
 try {
   s = JSON.parse(localStorage.getItem("radar-quotes-v1") || "{}");
@@ -480,16 +481,27 @@ s.di = bestDi(s.di, FIXED_DI);
 s.treasury = bestQuotes(s.treasury, TESOURO_SEED.quotes);
 s.selic = bestSelic(s.selic, TESOURO_SEED.selic);
 
-async function refresh() {
-  if (busy) return;
+function markChecked(when) {
+  $("check").textContent = "Consulta: " + date(when, true) + " · automática / 15 min";
+  last = Date.now();
+}
+
+async function refresh(manual) {
+  if (busy) {
+    if (manual) queued = true;
+    return;
+  }
   busy = true;
   $("refresh").disabled = true;
+  $("refresh").textContent = "Atualizando…";
+  $("status").className = "pill";
   $("status").textContent = "Consultando fontes…";
+  const checkedAt = new Date().toISOString();
   try {
     const previous = { ...s };
     const errors = {};
     const retained = [];
-    const d = { checkedAt: new Date().toISOString(), errors, retained };
+    const d = { checkedAt, errors, retained };
     const filePromise = loadTesouroFile().catch(() => null);
 
     await Promise.all([
@@ -580,8 +592,7 @@ async function refresh() {
       : "";
     $("status").className = "pill" + (errs.length ? " warn" : "");
     $("status").textContent = errs.length ? "Últimos dados disponíveis" : "✓ Fontes consultadas";
-    $("check").textContent = "Consulta: " + date(d.checkedAt) + " · automática / 15 min";
-    last = Date.now();
+    markChecked(d.checkedAt);
     render();
   } catch {
     $("status").className = "pill warn";
@@ -589,19 +600,25 @@ async function refresh() {
     $("banner").style.display = "block";
     $("banner").textContent =
       "Não foi possível atualizar. Confira os horários dos dados anteriores. Nova tentativa automática em 15 minutos.";
+    markChecked(checkedAt);
   } finally {
     busy = false;
     $("refresh").disabled = false;
+    $("refresh").textContent = "↻ Atualizar";
+    if (queued) {
+      queued = false;
+      refresh(true);
+    }
   }
 }
 
-$("refresh").addEventListener("click", refresh);
+$("refresh").addEventListener("click", () => refresh(true));
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && Date.now() - last > 60000) refresh();
+  if (!document.hidden && Date.now() - last > 60000) refresh(false);
 });
 render();
-refresh();
-setInterval(refresh, 900000);
+refresh(false);
+setInterval(() => refresh(false), 900000);
 
 </script>
 </body>

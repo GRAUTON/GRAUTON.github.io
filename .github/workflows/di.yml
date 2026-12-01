@@ -2,14 +2,24 @@ name: DI1F32
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Off the top of the hour. GitHub often delays or drops :00/:15/:30/:45 slots,
+    # and this expression change re-registers a schedule that never enqueued a run.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: write
 
+concurrency:
+  group: quotes
+  cancel-in-progress: false
+
 jobs:
   di:
+    # A commit made by this workflow must not start another run.
+    if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

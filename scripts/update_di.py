@@ -113,6 +113,8 @@ def br_date(iso):
 def curve_row(html):
     match = re.search(r'<tr id="di-DI1F32"[\s\S]*?</tr>', html)
     if not match:
+        match = re.search(r'<tr>\s*<td class="title">DI1F32</td>[\s\S]*?</tr>', html)
+    if not match:
         raise ValueError("linha DI1F32 ausente")
     return match.group(0)
 
@@ -167,31 +169,48 @@ def previous_settlement(series, trade_iso):
     raise ValueError("ajuste anterior ausente")
 
 
+def optional_cell(row, label):
+    try:
+        return cell(row, label)
+    except ValueError:
+        return None
+
+
 def parse_curve_page(html, source):
     shown, trade_iso = trade_date(html)
     row = curve_row(html)
-    series = curve_series(html)
-    last = None
-    try:
-        last = parse_rate(cell(row, "Última taxa negociada"))
-    except ValueError:
-        last = None
-    ajuste = None
-    try:
-        ajuste = parse_rate(cell(row, "Taxa de ajuste"))
-    except ValueError:
-        ajuste = None
-    if last is None:
-        last = ajuste
-    if last is None:
-        same_day = [item for item in series if item[0] == trade_iso]
-        last = same_day[-1][1] if same_day else None
-    if last is None:
+    last_text = optional_cell(row, "Última taxa negociada")
+    last = parse_rate(last_text) if last_text else None
+    previous_text = optional_cell(row, "Ajuste anterior")
+    previous = parse_rate(previous_text) if previous_text else None
+    if previous is None:
+        ajuste_text = optional_cell(row, "Taxa de ajuste")
+        ajuste = parse_rate(ajuste_text) if ajuste_text else None
+        if ajuste is not None and last is not None and abs(ajuste - last) > 1e-6:
+            previous = ajuste
+    previous_day = None
+    if last is None or previous is None:
+        series = curve_series(html)
+        if previous is None:
+            previous_day, previous = previous_settlement(series, trade_iso)
+        if last is None:
+            same_day = [item for item in series if item[0] == trade_iso]
+            last = same_day[-1][1] if same_day else None
+    if last is None or previous is None:
         raise ValueError("última taxa ausente")
-    previous_day, previous = previous_settlement(series, trade_iso)
-    volume = parse_contracts(cell(row, "Negócios"))
+    volume = None
+    for label in ("Contratos negociados", "Negócios"):
+        text = optional_cell(row, label)
+        if text:
+            volume = parse_contracts(text)
+            break
+    clock = None
     quoted_at = trade_iso + "T00:00:00-03:00"
-    return document(source, shown, trade_iso, previous_day, last, previous, volume, quoted_at, None)
+    consulted = re.search(r"consulta às\s+(\d{2}):(\d{2})", html)
+    if consulted:
+        clock = consulted.group(1) + ":" + consulted.group(2)
+        quoted_at = trade_iso + "T" + clock + ":00-03:00"
+    return document(source, shown, trade_iso, previous_day, last, previous, volume, quoted_at, clock)
 
 
 def signed_number(text):

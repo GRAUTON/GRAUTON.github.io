@@ -1,0 +1,47 @@
+{
+  "fetchedAt": "2026-12-01T04:17:23Z",
+  "source": "Tesouro Direto",
+  "selic": {
+    "rate": "0.1375",
+    "decisionDate": "2026-11-04",
+    "effectiveDate": "2026-11-05"
+  },
+  "quotes": [
+    {
+      "input": {
+        "productId": "prefixado",
+        "maturityYear": 2032
+      },
+      "found": true,
+      "referenceDate": "2026-11-30",
+      "fetchedAt": "2026-11-30T15:30:00-03:00",
+      "investorBuy": {
+        "rate": 0.1403,
+        "price": 514.91
+      },
+      "investorSell": {
+        "rate": 0.1415,
+        "price": 512.18
+      },
+      "source": "Tesouro Direto"
+    },
+    {
+      "input": {
+        "productId": "ipca-mais",
+        "maturityYear": 2040
+      },
+      "found": true,
+      "referenceDate": "2026-11-30",
+      "fetchedAt": "2026-11-30T15:30:00-03:00",
+      "investorBuy": {
+        "rate": 0.072,
+        "price": 1853.5
+      },
+      "investorSell": {
+        "rate": 0.0732,
+        "price": 1825.45
+      },
+      "source": "Tesouro Direto"
+    }
+  ]
+}

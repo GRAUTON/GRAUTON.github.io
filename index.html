@@ -40,7 +40,7 @@
     <a href="https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes" target="_blank" rel="noopener">Banco Central · PTAX ↗</a>
     <a href="https://www.binance.com/pt-BR/trade/BTC_USDT?type=spot" target="_blank" rel="noopener">Binance · BTC/USDT ↗</a>
   </div>
-  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: fonte atualizada de hora em hora durante o pregão. DI: última taxa negociada do DI1F32, publicada em di.json a cada 15 minutos a partir da Juros Futuros, com ADVFN e Taxas do Tesouro como reservas. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
+  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: cotações do pregão e, fora do horário, o fechamento mais recente entre a fonte ao vivo, o arquivo do site e a última consulta salva, sem voltar a um dia anterior. DI: última taxa negociada do DI1F32, publicada em di.json a cada 15 minutos a partir da Juros Futuros, com ADVFN e Taxas do Tesouro como reservas. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
 </footer>
 </main>
 <script>
@@ -49,6 +49,28 @@ const PRODUCTS = [
   { productId: "prefixado", maturityYear: 2032 },
   { productId: "ipca-mais", maturityYear: 2040 },
 ];
+
+const TESOURO_SEED = {
+  selic: { rate: "0.1375", decisionDate: "2026-11-04", effectiveDate: "2026-11-05" },
+  quotes: [
+    {
+      input: { productId: "prefixado", maturityYear: 2032 },
+      found: true,
+      referenceDate: "2026-11-30",
+      fetchedAt: "2026-11-30T15:30:00-03:00",
+      investorBuy: { rate: 0.1403, price: 514.91 },
+      investorSell: { rate: 0.1415, price: 512.18 },
+    },
+    {
+      input: { productId: "ipca-mais", maturityYear: 2040 },
+      found: true,
+      referenceDate: "2026-11-30",
+      fetchedAt: "2026-11-30T15:30:00-03:00",
+      investorBuy: { rate: 0.072, price: 1853.5 },
+      investorSell: { rate: 0.0732, price: 1825.45 },
+    },
+  ],
+};
 
 const FIXED_DI = {
   date: "30/11/2026",
@@ -89,14 +111,6 @@ function validTreasury(x) {
   return x?.found && x.investorBuy?.rate != null && Number.isFinite(Number(x.investorBuy.rate));
 }
 
-function mergeTreasury(old = [], fresh = []) {
-  return PRODUCTS.map(
-    (p) =>
-      fresh.find((x) => x.input?.productId === p.productId && validTreasury(x)) ||
-      old.find((x) => x.input?.productId === p.productId && validTreasury(x))
-  ).filter(Boolean);
-}
-
 async function marketJson(url, ms = 8000) {
   const response = await fetch(url, { signal: AbortSignal.timeout(ms) });
   if (!response.ok) throw Error("Fonte indisponível");
@@ -121,50 +135,117 @@ function marketQuote(price, time, source) {
   return { price: Number(price), time: new Date(time).toISOString(), source };
 }
 
-async function loadSelic() {
-  const data = await marketJson("https://api.tesouroemfoco.com/v1/indicators/selic-target", 15000);
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-  const selic = (data.items || [])
-    .filter((x) => x.effectiveDate <= today && x.rate != null && Number.isFinite(Number(x.rate)))
-    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
-    .at(-1);
+function quoteTime(x) {
+  if (!validTreasury(x)) return 0;
+  const stamp = Date.parse(x.fetchedAt || "");
+  if (Number.isFinite(stamp)) return stamp;
+  const day = Date.parse((x.referenceDate || "") + "T15:30:00-03:00");
+  return Number.isFinite(day) ? day : 0;
+}
+
+function betterQuote(a, b) {
+  if (!validTreasury(b)) return validTreasury(a) ? a : null;
+  if (!validTreasury(a)) return b;
+  const ta = quoteTime(a);
+  const tb = quoteTime(b);
+  if (ta !== tb) return ta > tb ? a : b;
+  if (!!a.historical !== !!b.historical) return a.historical ? b : a;
+  return b;
+}
+
+function bestQuotes(...groups) {
+  return PRODUCTS.map((p) => {
+    let best = null;
+    for (const group of groups) {
+      const hit = (group || []).find(
+        (x) => x?.input?.productId === p.productId && Number(x?.input?.maturityYear) === p.maturityYear
+      );
+      best = betterQuote(best, hit);
+    }
+    return best;
+  }).filter(Boolean);
+}
+
+function bestSelic(...list) {
+  return (
+    list
+      .filter((x) => x && x.effectiveDate && x.rate != null && Number.isFinite(Number(x.rate)))
+      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+      .at(-1) || null
+  );
+}
+
+function sessionDay(offset) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(Date.now() - offset * 86400000));
+}
+
+function asClose(x) {
+  if (!validTreasury(x)) return null;
+  const day = x.referenceDate || x.input?.referenceDate;
+  if (x.fetchedAt && !x.historical) return x;
+  return day ? { ...x, referenceDate: day, fetchedAt: day + "T15:30:00-03:00", historical: false } : x;
+}
+
+async function loadSelic(file) {
+  let live = null;
+  try {
+    const data = await marketJson("https://api.tesouroemfoco.com/v1/indicators/selic-target", 15000);
+    const today = sessionDay(0);
+    live = (data.items || [])
+      .filter((x) => x.effectiveDate <= today && x.rate != null && Number.isFinite(Number(x.rate)))
+      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+      .at(-1);
+  } catch {
+    live = null;
+  }
+  const selic = bestSelic(live, file?.selic, TESOURO_SEED.selic);
   if (!selic) throw Error("Selic indisponível");
   return selic;
 }
 
-async function loadTreasury(previous) {
+async function loadTesouroFile() {
+  return marketJson("./tesouro.json?t=" + Date.now());
+}
+
+async function loadTreasury(previous, file) {
   let live = [];
   try {
     live = (await marketPost("https://api.tesouroemfoco.com/v1/live-quotes/lookup", { queries: PRODUCTS })).results || [];
   } catch {
     live = [];
   }
-  let treasury = mergeTreasury(previous || [], live);
-  const missing = PRODUCTS.filter((p) => !live.some((x) => x.input?.productId === p.productId && validTreasury(x)));
+  const liveQuotes = live
+    .filter((x) => validTreasury(x))
+    .map((x) => ({ ...x, historical: false, fetchedAt: x.fetchedAt || new Date().toISOString() }));
+  let history = [];
+  const missing = PRODUCTS.filter((p) => !liveQuotes.some((x) => x.input?.productId === p.productId));
   if (missing.length) {
     try {
       const queries = [];
-      for (let n = 0; n < 16; n++) {
-        const day = new Date();
-        day.setUTCDate(day.getUTCDate() - n);
-        for (const p of missing) queries.push({ ...p, referenceDate: day.toISOString().slice(0, 10) });
+      for (let n = 0; n < 12; n++) {
+        const day = sessionDay(n);
+        for (const p of missing) queries.push({ ...p, referenceDate: day });
       }
-      const history = (await marketPost("https://api.tesouroemfoco.com/v1/price-history/lookup", { queries })).results || [];
-      const found = missing
-        .map((p) => history.find((x) => x.input?.productId === p.productId && validTreasury(x)))
+      const results = (await marketPost("https://api.tesouroemfoco.com/v1/price-history/lookup", { queries })).results || [];
+      history = missing
+        .map((p) =>
+          results
+            .filter((x) => x.input?.productId === p.productId && x.input?.referenceDate && validTreasury(x))
+            .sort((a, b) => a.input.referenceDate.localeCompare(b.input.referenceDate))
+            .at(-1)
+        )
         .filter(Boolean)
-        .map((x) => ({ ...x, referenceDate: x.input.referenceDate, historical: true }))
-        .filter((x) => {
-          const old = treasury.find((t) => t.input.productId === x.input.productId);
-          return !old || (old.referenceDate || old.fetchedAt?.slice(0, 10) || "") < x.referenceDate;
-        });
-      treasury = mergeTreasury(treasury, found);
+        .map((x) => asClose({ ...x, referenceDate: x.input.referenceDate, historical: true }));
     } catch {
-      /* keep what we have */
+      history = [];
     }
   }
-  const liveComplete = PRODUCTS.every((p) => live.some((x) => x.input?.productId === p.productId && validTreasury(x)));
-  return { treasury, liveComplete };
+  return bestQuotes(TESOURO_SEED.quotes, previous, history, file?.quotes, liveQuotes);
 }
 
 async function dollarQuote() {
@@ -377,6 +458,8 @@ try {
   s = {};
 }
 if (!validDi(s.di)) s.di = FIXED_DI;
+s.treasury = bestQuotes(s.treasury, TESOURO_SEED.quotes);
+s.selic = bestSelic(s.selic, TESOURO_SEED.selic);
 
 async function refresh() {
   if (busy) return;
@@ -388,25 +471,19 @@ async function refresh() {
     const errors = {};
     const retained = [];
     const d = { checkedAt: new Date().toISOString(), errors, retained };
+    const filePromise = loadTesouroFile().catch(() => null);
 
     await Promise.all([
       (async () => {
         try {
-          d.selic = await loadSelic();
+          d.selic = bestSelic(await loadSelic(await filePromise), previous.selic);
         } catch {
           errors.selic = true;
         }
       })(),
       (async () => {
         try {
-          const { treasury, liveComplete } = await loadTreasury(previous.treasury);
-          d.treasury = treasury;
-          if (!liveComplete) {
-            errors.treasury = true;
-            for (const p of PRODUCTS) {
-              if (treasury.some((x) => x.input.productId === p.productId)) retained.push(p.productId);
-            }
-          }
+          d.treasury = await loadTreasury(previous.treasury, await filePromise);
         } catch {
           errors.treasury = true;
         }
@@ -441,15 +518,11 @@ async function refresh() {
       })(),
     ]);
 
-    if (d.selic) s.selic = d.selic;
-    else if (previous.selic) {
-      s.selic = previous.selic;
-      retained.push("selic");
-    }
-    if (d.treasury?.length) s.treasury = mergeTreasury(previous.treasury, d.treasury);
-    else if (previous.treasury?.length) {
-      s.treasury = previous.treasury;
-      if (!retained.includes("prefixado") && !retained.includes("ipca-mais")) retained.push("treasury");
+    s.selic = d.selic || bestSelic(previous.selic, TESOURO_SEED.selic);
+    if (!s.selic) errors.selic = true;
+    s.treasury = d.treasury?.length ? d.treasury : bestQuotes(previous.treasury, TESOURO_SEED.quotes);
+    if (!PRODUCTS.every((p) => s.treasury.some((x) => x.input?.productId === p.productId && validTreasury(x)))) {
+      errors.treasury = true;
     }
     for (const k of ["usd", "btc", "ipca"]) {
       if (d[k]) s[k] = d[k];

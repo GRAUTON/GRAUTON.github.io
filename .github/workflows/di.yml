@@ -18,14 +18,17 @@ jobs:
       - name: Fetch DI1F32
         run: python3 scripts/update_di.py
 
-      - name: Publish di.json
+      - name: Fetch Tesouro
+        run: python3 scripts/update_tesouro.py
+
+      - name: Publish quotes
         run: |
-          if [ -z "$(git status --porcelain -- di.json)" ]; then
-            echo "di.json unchanged"
+          if [ -z "$(git status --porcelain -- di.json tesouro.json)" ]; then
+            echo "quotes unchanged"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add di.json
-          git commit -m "Atualiza DI1F32"
+          git add di.json tesouro.json
+          git commit -m "Atualiza cotações"
           git push

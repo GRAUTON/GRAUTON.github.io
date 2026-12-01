@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch DI1F32 and rewrite di.json only when the quote changes.
+"""Fetch DI1F32 and rewrite di.json only when a newer quote is found.
 
-Primary source is jurosfuturos.com. ADVFN and Taxas do Tesouro are fallbacks.
-If every source fails, di.json is left untouched and the process exits 0.
+ADVFN is tried first. Juros Futuros and Taxas do Tesouro follow. The quote with
+the latest market timestamp wins, and an older print never replaces a newer
+one. If every source fails, or none is newer than the 30/11/2026 18:25 ADVFN
+close, that close is kept.
 """
 
 import json
@@ -11,32 +13,60 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 OUT = Path(__file__).resolve().parents[1] / "di.json"
 TICKER = "DI1F32"
+BRT = ZoneInfo("America/Sao_Paulo")
 UA = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+BROWSER = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Cache-Control": "max-age=0",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-CH-UA": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+}
+MONTHS = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "março": 3,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
 
 SOURCES = (
-    ("https://jurosfuturos.com/", "Juros Futuros", "curve"),
     ("https://br.advfn.com/bolsa-de-valores/bmf/DI1F32/cotacao", "ADVFN", "advfn"),
+    ("https://jurosfuturos.com/", "Juros Futuros", "curve"),
     ("https://taxasdotesouro.com/juros-futuros", "Taxas do Tesouro", "curve"),
 )
 
 
-def fetch(url):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": UA,
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-        },
-    )
+def fetch(url, extra=None):
+    headers = dict(BROWSER)
+    if extra:
+        headers.update(extra)
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         if response.status != 200:
             raise RuntimeError(f"HTTP {response.status}")
@@ -160,43 +190,96 @@ def parse_curve_page(html, source):
         raise ValueError("última taxa ausente")
     previous_day, previous = previous_settlement(series, trade_iso)
     volume = parse_contracts(cell(row, "Negócios"))
-    return document(source, shown, trade_iso, previous_day, last, previous, volume)
+    quoted_at = trade_iso + "T00:00:00-03:00"
+    return document(source, shown, trade_iso, previous_day, last, previous, volume, quoted_at, None)
+
+
+def signed_number(text):
+    cleaned = text.replace("%", "").replace("\xa0", "").strip()
+    sign = -1 if cleaned.startswith("-") else 1
+    cleaned = cleaned.lstrip("+-")
+    if "," in cleaned:
+        cleaned = cleaned.replace(".", "").replace(",", ".")
+    value = sign * float(cleaned)
+    if not math.isfinite(value):
+        raise ValueError(f"número inválido: {text!r}")
+    return value
+
+
+def advfn_clock(html):
+    match = re.search(
+        r"Fechado\s+(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(\d{1,2}):(\d{2})\s*(AM|PM)?",
+        html,
+        re.I,
+    )
+    if not match:
+        raise ValueError("horário ADVFN ausente")
+    day = int(match.group(1))
+    month_name = match.group(2).lower().replace("ç", "c")
+    month = MONTHS.get(month_name)
+    if not month:
+        raise ValueError(f"mês ADVFN desconhecido: {match.group(2)}")
+    hour = int(match.group(3))
+    minute = int(match.group(4))
+    meridiem = (match.group(5) or "").upper()
+    if meridiem == "PM" and hour < 12:
+        hour += 12
+    elif meridiem == "AM" and hour == 12:
+        hour = 0
+    year = datetime.now(BRT).year
+    stamp = datetime(year, month, day, hour, minute, tzinfo=BRT)
+    if stamp - datetime.now(BRT) > timedelta(days=2):
+        stamp = stamp.replace(year=year - 1)
+    return stamp
 
 
 def parse_advfn(html):
-    if "Just a moment" in html or "cf-challenge" in html or TICKER not in html:
+    if "Just a moment" in html or "cf-challenge" in html or "challenge-platform" in html or TICKER not in html:
         raise ValueError("página sem cotação")
+    price = re.search(r'class="price-block[^"]*"[^>]*>\s*<span>\s*([\d.]+,\d+)\s*</span>', html)
+    previous = re.search(r"Preço Anterior</div>\s*<div[^>]*>\s*([\d.]+,\d+)\s*</div>", html)
+    change = re.search(
+        r'class="change-block[^"]*"[^>]*>[\s\S]*?<span>\s*(-?[\d.]+,\d+)\s*</span>',
+        html,
+    )
+    if not price:
+        raise ValueError("último ADVFN ausente")
+    last = parse_rate(price.group(1))
+    if previous:
+        prior = parse_rate(previous.group(1))
+    elif change:
+        prior = round(last - signed_number(change.group(1)), 6)
+    else:
+        raise ValueError("preço anterior ADVFN ausente")
+    if not 0 < prior < 100:
+        raise ValueError("preço anterior ADVFN inválido")
+    stamp = advfn_clock(html)
+    return document(
+        "ADVFN",
+        stamp.strftime("%d/%m/%Y"),
+        stamp.strftime("%Y-%m-%d"),
+        None,
+        last,
+        prior,
+        None,
+        stamp.isoformat(timespec="minutes"),
+        stamp.strftime("%H:%M"),
+    )
 
-    def labeled(*labels):
-        for label in labels:
-            match = re.search(
-                label + r"(?:(?!</t[dr]>).){0,80}?(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+,\d+|\d+\.\d+|\d+)",
-                html,
-                re.I | re.S,
-            )
-            if match:
-                return match.group(1)
-        return None
 
-    last_text = labeled(r"Último", r"Ultimo", r"Last price", r"Last")
-    previous_text = labeled(r"Ajuste anterior", r"Fechamento anterior", r"Previous close", r"Settlement")
-    volume_text = labeled(r"Contratos", r"Volume", r"Negócios", r"Negocios")
-    date_match = re.search(r"(\d{2}/\d{2}/\d{4})", html)
-    if not last_text or not previous_text or not date_match:
-        raise ValueError("cotação ADVFN incompleta")
-    last = parse_rate(last_text)
-    previous = parse_rate(previous_text)
-    volume = parse_contracts(volume_text) if volume_text else None
-    shown = date_match.group(1)
-    return document("ADVFN", shown, iso_date(shown), None, last, previous, volume)
+def change_bp(last, previous):
+    value = (Decimal(str(last)) - Decimal(str(previous))) * Decimal(100)
+    return float(value.quantize(Decimal("0.0001")))
 
 
-def document(source, shown, trade_iso, previous_day, last, previous, volume):
+def document(source, shown, trade_iso, previous_day, last, previous, volume, quoted_at, clock):
     return {
         "fetchedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "quotedAt": quoted_at,
         "source": source,
         "tradeDate": trade_iso,
         "date": shown,
+        "time": clock,
         "previousDate": previous_day,
         "previousLabel": "Ajuste anterior",
         "fixed": False,
@@ -205,11 +288,25 @@ def document(source, shown, trade_iso, previous_day, last, previous, volume):
                 "ticker": TICKER,
                 "rate": last,
                 "previous_rate": previous,
-                "change_bp": round((last - previous) * 100, 4),
+                "change_bp": change_bp(last, previous),
                 "volume": volume,
             }
         ],
     }
+
+
+def seed_quote():
+    return document(
+        "ADVFN",
+        "30/11/2026",
+        "2026-11-30",
+        None,
+        13.925,
+        14.03,
+        None,
+        "2026-11-30T18:25:00-03:00",
+        "18:25",
+    )
 
 
 def quote_key(doc):
@@ -217,11 +314,25 @@ def quote_key(doc):
     volume = row.get("volume")
     return (
         doc.get("source"),
-        doc.get("tradeDate") or doc.get("date"),
+        doc.get("quotedAt") or doc.get("tradeDate") or doc.get("date"),
         round(float(row["rate"]), 6),
         round(float(row["previous_rate"]), 6),
         None if volume is None else int(volume),
     )
+
+
+def quote_instant(doc):
+    stamp = doc.get("quotedAt")
+    if stamp:
+        return datetime.fromisoformat(stamp)
+    day = doc.get("tradeDate")
+    if day:
+        return datetime.fromisoformat(day + "T00:00:00-03:00")
+    shown = doc.get("date")
+    if shown and re.fullmatch(r"\d{2}/\d{2}/\d{4}", shown):
+        iso = iso_date(shown)
+        return datetime.fromisoformat(iso + "T00:00:00-03:00")
+    return datetime.min.replace(tzinfo=BRT)
 
 
 def read_quote():
@@ -231,31 +342,37 @@ def read_quote():
 
 
 def collect():
-    errors = []
+    found = []
     for url, name, kind in SOURCES:
         try:
-            html = fetch(url)
+            extra = {"Referer": "https://br.advfn.com/"} if kind == "advfn" else None
+            html = fetch(url, extra)
             quote = parse_advfn(html) if kind == "advfn" else parse_curve_page(html, name)
-            print(f"{name}: DI1F32 {quote['rows'][0]['rate']} pregão {quote['date']}")
-            return quote
+            found.append(quote)
+            print(f"{name}: DI1F32 {quote['rows'][0]['rate']} {quote.get('quotedAt')}")
         except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
-            errors.append(f"{name}: {error}")
             print(f"{name} falhou: {error}", file=sys.stderr)
-    print("todas as fontes falharam; di.json permanece como está", file=sys.stderr)
-    for line in errors:
-        print(line, file=sys.stderr)
-    return None
+    return found
+
+
+def newest(quotes):
+    valid = [quote for quote in quotes if quote]
+    if not valid:
+        return None
+    return max(valid, key=quote_instant)
 
 
 def main():
-    quote = collect()
-    if quote is None:
-        return 0
     current = None
     try:
         current = read_quote()
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
         current = None
+    found = collect()
+    quote = newest([*found, seed_quote(), current])
+    if quote is None:
+        print("sem cotação; di.json permanece como está", file=sys.stderr)
+        return 0
     if current is not None:
         try:
             if quote_key(current) == quote_key(quote):
@@ -263,8 +380,10 @@ def main():
                 return 0
         except (KeyError, TypeError, ValueError):
             pass
-    OUT.write_text(json.dumps(quote, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {OUT}")
+    chosen = dict(quote)
+    chosen["fetchedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    OUT.write_text(json.dumps(chosen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {OUT} {chosen['source']} {chosen['quotedAt']} {chosen['rows'][0]['rate']}")
     return 0
 
 

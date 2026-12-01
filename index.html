@@ -74,11 +74,12 @@ const TESOURO_SEED = {
 
 const FIXED_DI = {
   date: "30/11/2026",
-  time: null,
-  source: "Juros Futuros · pregão 30/11/2026",
+  time: "18:25",
+  quotedAt: "2026-11-30T18:25:00-03:00",
+  source: "ADVFN",
   previousLabel: "Ajuste anterior",
-  fixed: true,
-  rows: [{ ticker: "DI1F32", rate: 13.934, previous_rate: 13.989, volume: 127105 }],
+  fixed: false,
+  rows: [{ ticker: "DI1F32", rate: 13.925, previous_rate: 14.03, change_bp: -10.5, volume: null }],
 };
 
 const COPOM_CALENDAR = [
@@ -320,6 +321,21 @@ function validDi(x) {
   return !!row && Number.isFinite(Number(row.rate)) && Number.isFinite(Number(row.previous_rate));
 }
 
+function diTime(x) {
+  if (!validDi(x)) return 0;
+  const quote = Date.parse(x.quotedAt || "");
+  if (Number.isFinite(quote)) return quote;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(x.tradeDate || "") ? x.tradeDate : "";
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(x.date || "");
+  const day = iso || (br ? br[3] + "-" + br[2] + "-" + br[1] : "");
+  const parsed = Date.parse(day ? day + "T00:00:00-03:00" : "");
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function bestDi(...list) {
+  return list.filter(validDi).reduce((best, item) => (!best || diTime(item) >= diTime(best) ? item : best), null);
+}
+
 async function loadDi() {
   const data = await marketJson("./di.json?t=" + Date.now());
   if (!validDi(data)) throw Error("DI inválido");
@@ -330,7 +346,9 @@ async function loadDi() {
   return {
     date: session,
     time: data.time || null,
-    source: data.source || "Juros Futuros",
+    quotedAt: Number.isFinite(Date.parse(data.quotedAt)) ? data.quotedAt : null,
+    tradeDate: data.tradeDate || null,
+    source: data.source || "ADVFN",
     fetchedAt: Number.isFinite(Date.parse(data.fetchedAt)) ? data.fetchedAt : null,
     previousLabel: data.previousLabel || "Ajuste anterior",
     fixed: false,
@@ -339,6 +357,7 @@ async function loadDi() {
         ticker: "DI1F32",
         rate: Number(row.rate),
         previous_rate: Number(row.previous_rate),
+        change_bp: Number.isFinite(Number(row.change_bp)) ? Number(row.change_bp) : null,
         volume: row.volume == null || row.volume === "" || !Number.isFinite(Number(row.volume)) ? null : Number(row.volume),
       },
     ],
@@ -347,11 +366,11 @@ async function loadDi() {
 
 function di(ticker, year) {
   const x = s.di?.rows.find((t) => t.ticker === ticker);
-  const v = x && Number.isFinite(Number(x.previous_rate)) ? (Number(x.rate) - Number(x.previous_rate)) * 100 : null;
+  const computed = x && Number.isFinite(Number(x.previous_rate)) ? (Number(x.rate) - Number(x.previous_rate)) * 100 : null;
+  const v = x && Number.isFinite(Number(x.change_bp)) ? Number(x.change_bp) : computed;
   const when = s.di ? "Pregão: " + esc(s.di.date || "—") : "";
-  const sourceLine = s.di
-    ? esc(s.di.source || "Juros Futuros") + (s.di.fetchedAt ? " · " + esc(date(s.di.fetchedAt)) : "")
-    : "";
+  const stamp = s.di?.time && s.di.quotedAt ? esc(date(s.di.quotedAt)) : "";
+  const sourceLine = s.di ? esc(s.di.source || "ADVFN") + (stamp ? " · " + stamp : "") : "";
   return (
     '<article class="card"><div class="eyebrow">DI FUTURO · ' +
     ticker +
@@ -457,7 +476,7 @@ try {
 } catch {
   s = {};
 }
-if (!validDi(s.di)) s.di = FIXED_DI;
+s.di = bestDi(s.di, FIXED_DI);
 s.treasury = bestQuotes(s.treasury, TESOURO_SEED.quotes);
 s.selic = bestSelic(s.selic, TESOURO_SEED.selic);
 
@@ -531,8 +550,7 @@ async function refresh() {
         retained.push(k);
       }
     }
-    if (d.di) s.di = d.di;
-    else if (!validDi(s.di)) s.di = FIXED_DI;
+    s.di = bestDi(d.di, previous.di, FIXED_DI) || FIXED_DI;
 
     try {
       localStorage.setItem("radar-quotes-v1", JSON.stringify(s));

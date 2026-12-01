@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101b22">
+<title>Radar de Taxas | Grauton</title>
+<style>
+:root{--bg:#101b22;--panel:#19262e;--line:#2e3e47;--ink:#f1f5f4;--muted:#a5b7bf;--green:#b4efbb;--gold:#edcb86}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,Segoe UI,sans-serif}main{max-width:1280px;margin:auto;padding:34px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:24px}.brand{display:flex;align-items:center;gap:12px;font-weight:650}.mark{background:var(--green);color:var(--bg);padding:7px 12px;border-radius:10px;font-size:24px}.eyebrow{font-size:10px;letter-spacing:1.3px;color:var(--muted);text-transform:uppercase}h1{font-size:clamp(30px,4vw,46px);font-weight:550;letter-spacing:-1.5px;margin:32px 0 8px}h2{font-size:18px;font-weight:550;margin:0}p{color:var(--muted);line-height:1.7}.intro{display:flex;justify-content:space-between;align-items:center;gap:16px}.pill{font-size:12px;color:var(--green);border:1px solid #48644d;border-radius:25px;padding:8px 12px;white-space:nowrap}.warn{color:var(--gold);border-color:#6d5739}button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px 15px;cursor:pointer;font:inherit}button:hover{border-color:var(--green)}button:disabled{opacity:.5}.toolbar{display:flex;justify-content:space-between;gap:12px;font-size:11px;color:var(--muted);margin:24px 0 15px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:23px}.card h2{margin:10px 0 22px;font-size:17px}.value{font-size:36px;letter-spacing:-1.4px;white-space:nowrap;font-variant-numeric:tabular-nums}.unit{font-size:12px;color:var(--muted);letter-spacing:0}.real{font-size:11px;color:var(--gold);display:block;letter-spacing:0}.details{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:10px;font-size:12px}.row{display:flex;justify-content:space-between;gap:8px}.muted{color:var(--muted)}.up{color:#ffab9f}.down{color:var(--green)}.stamp{font-size:10px;color:var(--muted);line-height:1.7;margin-top:17px}a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}footer{border-top:1px solid var(--line);margin-top:26px;padding-top:20px;font-size:11px;color:var(--muted);line-height:1.7}.sources{display:flex;flex-wrap:wrap;gap:20px;margin:14px 0}.banner{display:none;border:1px solid #765b38;color:var(--gold);padding:12px;border-radius:9px;font-size:12px;margin-bottom:16px}button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offset:3px}@media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:550px){main{padding:22px 16px}.intro{display:block}.pill{display:inline-block}.toolbar{flex-direction:column}.card{padding:17px 13px}.card h2{font-size:15px}.value{font-size:28px}.cards{gap:10px}.row{flex-wrap:wrap}.market-value{font-size:clamp(17px,5vw,27px)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><span class="mark">↗</span><div>Radar de Taxas<div class="eyebrow">GRAUTON · MERCADO</div></div></div>
+  <button id="refresh">↻ Atualizar</button>
+</header>
+<div class="intro">
+  <div>
+    <h1>O mercado, em perspectiva.</h1>
+    <p>Renda fixa, câmbio e Bitcoin em um só lugar.</p>
+  </div>
+  <span id="status" class="pill" role="status">Consultando fontes…</span>
+</div>
+<div class="toolbar">
+  <span>VISÃO GERAL · TAXAS E COTAÇÕES</span>
+  <span id="check">Atualização automática / 15 min</span>
+</div>
+<div id="banner" class="banner" role="alert"></div>
+<section id="cards" class="cards" aria-label="Indicadores monitorados"></section>
+<footer>
+  <strong>Fontes e frequência</strong>
+  <div class="sources">
+    <a href="https://www.bcb.gov.br/controleinflacao/historicotaxasjuros" target="_blank" rel="noopener">Banco Central · Meta Selic ↗</a>
+    <a href="https://www.tesouroemfoco.com/api/" target="_blank" rel="noopener">Tesouro em Foco · API independente ↗</a>
+    <a href="https://br.advfn.com/bolsa-de-valores/bmf/DI1F32/grafico/streaming" target="_blank" rel="noopener">ADVFN · DI1F32 ↗</a>
+    <a href="https://www.tesourodireto.com.br/produtos/dados-sobre-titulos/rendimento-dos-titulos" target="_blank" rel="noopener">Conferir no Tesouro Direto ↗</a>
+    <a href="https://docs.awesomeapi.com.br/api-de-moedas" target="_blank" rel="noopener">AwesomeAPI · USD/BRL ↗</a>
+    <a href="https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes" target="_blank" rel="noopener">Banco Central · PTAX ↗</a>
+    <a href="https://www.binance.com/pt-BR/trade/BTC_USDT?type=spot" target="_blank" rel="noopener">Binance · BTC/USDT ↗</a>
+  </div>
+  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: fonte atualizada de hora em hora durante o pregão. DI: último valor conhecido do pregão de 30/11/2026, pela Juros Futuros, gravado neste arquivo. Este cartão não atualiza automaticamente, porque as fontes do DI1F32 exigem um servidor. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as demais fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
+</footer>
+</main>
+<script>
+
+const PRODUCTS = [
+  { productId: "prefixado", maturityYear: 2032 },
+  { productId: "ipca-mais", maturityYear: 2040 },
+];
+
+const FIXED_DI = {
+  date: "30/11/2026",
+  time: null,
+  source: "Juros Futuros · pregão 30/11/2026",
+  previousLabel: "Ajuste anterior",
+  fixed: true,
+  rows: [{ ticker: "DI1F32", rate: 13.934, previous_rate: 13.989, volume: 127105 }],
+};
+
+const COPOM_CALENDAR = [
+  ["2026-12-08", "2026-12-09"],
+  ["2027-01-26", "2027-01-27"],
+  ["2027-03-16", "2027-03-17"],
+  ["2027-04-27", "2027-04-28"],
+  ["2027-06-15", "2027-06-16"],
+  ["2027-08-03", "2027-08-04"],
+  ["2027-09-21", "2027-09-22"],
+  ["2027-10-26", "2027-10-27"],
+  ["2027-12-07", "2027-12-08"],
+];
+
+const $ = (id) => document.getElementById(id);
+const fmt = (v, n = 2) =>
+  Number(v).toLocaleString("pt-BR", { minimumFractionDigits: n, maximumFractionDigits: n });
+const money = (v) =>
+  v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const esc = (x) =>
+  String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const date = (x) =>
+  new Date(x).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "short",
+  }) + " Brasília";
+
+function validTreasury(x) {
+  return x?.found && x.investorBuy?.rate != null && Number.isFinite(Number(x.investorBuy.rate));
+}
+
+function mergeTreasury(old = [], fresh = []) {
+  return PRODUCTS.map(
+    (p) =>
+      fresh.find((x) => x.input?.productId === p.productId && validTreasury(x)) ||
+      old.find((x) => x.input?.productId === p.productId && validTreasury(x))
+  ).filter(Boolean);
+}
+
+async function marketJson(url, ms = 8000) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(ms) });
+  if (!response.ok) throw Error("Fonte indisponível");
+  return response.json();
+}
+
+async function marketPost(url, body, ms = 15000) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(ms),
+  });
+  if (!response.ok) throw Error("Fonte indisponível");
+  return response.json();
+}
+
+function marketQuote(price, time, source) {
+  if (!Number.isFinite(Number(price)) || Number(price) <= 0 || !Number.isFinite(time) || time <= 0) {
+    throw Error("Cotação inválida");
+  }
+  return { price: Number(price), time: new Date(time).toISOString(), source };
+}
+
+async function loadSelic() {
+  const data = await marketJson("https://api.tesouroemfoco.com/v1/indicators/selic-target", 15000);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const selic = (data.items || [])
+    .filter((x) => x.effectiveDate <= today && x.rate != null && Number.isFinite(Number(x.rate)))
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+    .at(-1);
+  if (!selic) throw Error("Selic indisponível");
+  return selic;
+}
+
+async function loadTreasury(previous) {
+  let live = [];
+  try {
+    live = (await marketPost("https://api.tesouroemfoco.com/v1/live-quotes/lookup", { queries: PRODUCTS })).results || [];
+  } catch {
+    live = [];
+  }
+  let treasury = mergeTreasury(previous || [], live);
+  const missing = PRODUCTS.filter((p) => !live.some((x) => x.input?.productId === p.productId && validTreasury(x)));
+  if (missing.length) {
+    try {
+      const queries = [];
+      for (let n = 0; n < 16; n++) {
+        const day = new Date();
+        day.setUTCDate(day.getUTCDate() - n);
+        for (const p of missing) queries.push({ ...p, referenceDate: day.toISOString().slice(0, 10) });
+      }
+      const history = (await marketPost("https://api.tesouroemfoco.com/v1/price-history/lookup", { queries })).results || [];
+      const found = missing
+        .map((p) => history.find((x) => x.input?.productId === p.productId && validTreasury(x)))
+        .filter(Boolean)
+        .map((x) => ({ ...x, referenceDate: x.input.referenceDate, historical: true }))
+        .filter((x) => {
+          const old = treasury.find((t) => t.input.productId === x.input.productId);
+          return !old || (old.referenceDate || old.fetchedAt?.slice(0, 10) || "") < x.referenceDate;
+        });
+      treasury = mergeTreasury(treasury, found);
+    } catch {
+      /* keep what we have */
+    }
+  }
+  const liveComplete = PRODUCTS.every((p) => live.some((x) => x.input?.productId === p.productId && validTreasury(x)));
+  return { treasury, liveComplete };
+}
+
+async function dollarQuote() {
+  try {
+    const { USDBRL } = await marketJson("https://economia.awesomeapi.com.br/json/last/USD-BRL");
+    return marketQuote(USDBRL.bid, Number(USDBRL.timestamp) * 1000, "AwesomeAPI · comercial");
+  } catch {
+    const [quote] = await marketJson("https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados/ultimos/1?formato=json");
+    const day = quote.data.split("/").reverse().join("-");
+    return { ...marketQuote(quote.valor, Date.parse(day + "T00:00:00-03:00"), "Banco Central · PTAX venda"), day };
+  }
+}
+
+async function bitcoinQuote() {
+  try {
+    const data = await marketJson("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT");
+    if (data.symbol !== "BTCUSDT") throw Error("Par inválido");
+    return marketQuote(data.lastPrice, Number(data.closeTime), "Binance · mercado à vista");
+  } catch {
+    const data = await marketJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSDT");
+    return { ...marketQuote(data.result.XBTUSDT.c[0], Date.now(), "Kraken · mercado à vista"), checked: true };
+  }
+}
+
+async function inflationQuote() {
+  const [, ...records] = await marketJson(
+    "https://apisidra.ibge.gov.br/values/t/1737/n1/1/v/63,69,2265/p/last%201"
+  );
+  const period = records[0]?.D3C?.match(/^(\d{4})(0[1-9]|1[0-2])$/);
+  const rates = new Map();
+  for (const record of records) {
+    if (record.D3C === period?.[0] && /^-?\d+(\.\d+)?$/.test(record.V)) rates.set(record.D2C, Number(record.V));
+  }
+  if (!period || !["63", "69", "2265"].every((code) => Number.isFinite(rates.get(code)))) {
+    throw Error("IPCA inválido");
+  }
+  return { month: period[1] + "-" + period[2], value: rates.get("63"), yearToDate: rates.get("69"), twelveMonths: rates.get("2265") };
+}
+
+function row(a, b, c = "") {
+  return '<div class="row"><span class="muted">' + a + '</span><span class="' + c + '">' + b + "</span></div>";
+}
+
+function td(id, title, label) {
+  const x = s.treasury?.find((t) => t.input.productId === id);
+  const ok = x?.found && Number.isFinite(Number(x.investorBuy?.rate));
+  const rate = (v) => (v == null ? "—" : fmt(Number(v) * 100) + "%");
+  return (
+    '<article class="card"><div class="eyebrow">TESOURO DIRETO · ' +
+    label +
+    "</div><h2>" +
+    title +
+    '</h2><div class="value">' +
+    (id === "ipca-mais" ? '<span class="real">IPCA +</span>' : "") +
+    (ok ? rate(x.investorBuy.rate) : "—") +
+    ' <span class="unit">a.a.</span></div><div class="details">' +
+    row("Taxa de venda", ok ? rate(x.investorSell?.rate) : "—") +
+    row("PU de compra", ok ? money(x.investorBuy.price) : "—") +
+    row("PU de venda", ok ? money(x.investorSell?.price) : "—") +
+    '</div><div class="stamp">' +
+    (ok
+      ? x.historical
+        ? "Último registro histórico: " + esc(x.referenceDate.split("-").reverse().join("/"))
+        : "Dados: " + esc(date(x.fetchedAt))
+      : "Título indisponível na fonte") +
+    "</div></article>"
+  );
+}
+
+function di(ticker, year) {
+  const x = s.di?.rows.find((t) => t.ticker === ticker);
+  const v = x && Number.isFinite(x.previous_rate) ? (x.rate - x.previous_rate) * 100 : null;
+  const fixedNote = s.di?.fixed
+    ? '<br><span style="color:var(--gold)">Valor fixo, sem atualização automática.</span>'
+    : "";
+  const when = s.di
+    ? s.di.fixed
+      ? "Pregão: " + esc(s.di.date)
+      : "Pregão: " + esc(s.di.date) + " · " + esc(s.di.time || (s.di.daily ? "fechamento diário" : "—")) + " Brasília"
+    : "";
+  return (
+    '<article class="card"><div class="eyebrow">DI FUTURO · ' +
+    ticker +
+    "</div><h2>Janeiro de " +
+    year +
+    '</h2><div class="value">' +
+    (x ? fmt(x.rate, 3) + "%" : "—") +
+    ' <span class="unit">a.a.</span></div><div class="details">' +
+    row(
+      s.di?.previousLabel ? "Variação vs. fechamento" : "Variação vs. ajuste",
+      v != null ? (v > 0 ? "+" : "") + fmt(v) + " pb" : "—",
+      v > 0 ? "up" : "down"
+    ) +
+    row(
+      s.di?.previousLabel || (s.di?.daily ? "Ajuste do pregão anterior" : "Ajuste anterior"),
+      Number.isFinite(x?.previous_rate) ? fmt(x.previous_rate, 3) + "%" : "—"
+    ) +
+    row("Contratos negociados", x?.volume != null ? fmt(x.volume, 0) : "—") +
+    '</div><div class="stamp">' +
+    (s.di
+      ? when + "<br>" + esc(s.di.source || "Taxas do Tesouro") + fixedNote
+      : "Aguardando fonte") +
+    "</div></article>"
+  );
+}
+
+const copomDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function nextCopom(now = new Date()) {
+  const today = copomDate.format(now);
+  const meeting = COPOM_CALENDAR.find(([, end]) => end >= today);
+  const label = meeting ? meeting[0].slice(-2) + " e " + meeting[1].split("-").reverse().join("/") : "Ver calendário";
+  return '<a href="https://www.bcb.gov.br/controleinflacao/copom" target="_blank" rel="noopener">' + label + "</a>";
+}
+
+function selic() {
+  const x = s.selic;
+  const day = (v) => (v ? v.split("-").reverse().join("/") : "—");
+  return (
+    '<article class="card"><div class="eyebrow">BANCO CENTRAL · META SELIC</div><h2>Selic atual</h2><div class="value">' +
+    (x ? fmt(Number(x.rate) * 100) + "%" : "—") +
+    ' <span class="unit">a.a.</span></div><div class="details">' +
+    row("Definida pelo", "Copom") +
+    row("Última decisão", day(x?.decisionDate)) +
+    row("Vigente desde", day(x?.effectiveDate)) +
+    row("Próxima reunião do Copom", nextCopom()) +
+    '</div><div class="stamp">Fonte: BCB / Tesouro em Foco<br>Meta anual, não a Selic efetiva diária</div></article>'
+  );
+}
+
+function market(key, title, pair, unit) {
+  const x = s[key];
+  const price = x ? (key === "usd" ? "R$ " + fmt(x.price, 4) : fmt(x.price)) : "—";
+  return (
+    '<article class="card"><div class="eyebrow">' +
+    pair +
+    "</div><h2>" +
+    title +
+    '</h2><div class="value market-value">' +
+    price +
+    ' <span class="unit">' +
+    unit +
+    '</span></div><div class="details">' +
+    row("Fonte", x ? esc(x.source) : "—") +
+    '</div><div class="stamp">' +
+    (x ? (x.checked ? "Consultado: " : "Cotação: ") + esc(x.day ? x.day.split("-").reverse().join("/") : date(x.time)) : "Cotação indisponível") +
+    "</div></article>"
+  );
+}
+
+function inflationCard() {
+  const latest = s.ipca;
+  const percent = (value) => (Number.isFinite(value) ? fmt(value) + "%" : "Indisponível");
+  const reference = latest?.month ? " (" + latest.month.split("-").reverse().join("/") + ")" : "";
+  return (
+    '<article class="card"><div class="eyebrow">IBGE · IPCA</div><h2>Inflação (IPCA)</h2><div class="details">' +
+    row("Acumulado nos últimos 12 meses", percent(latest?.twelveMonths)) +
+    row("Acumulado no ano", percent(latest?.yearToDate)) +
+    row("Último mês" + reference, percent(latest?.value)) +
+    '</div><div class="stamp"><a href="https://sidra.ibge.gov.br/tabela/1737" target="_blank" rel="noopener">Fonte: IBGE · SIDRA</a></div></article>'
+  );
+}
+
+function render() {
+  $("cards").innerHTML =
+    selic() +
+    td("prefixado", "Prefixado 2032", "NOMINAL") +
+    di("DI1F32", 2032) +
+    td("ipca-mais", "IPCA+ 2040", "JURO REAL") +
+    market("usd", "Dólar hoje", "USD / BRL", "") +
+    market("btc", "Bitcoin", "BTC / USDT", "USDT") +
+    inflationCard();
+}
+
+let s = {};
+let busy = false;
+let last = 0;
+try {
+  s = JSON.parse(localStorage.getItem("radar-quotes-v1") || "{}");
+} catch {
+  s = {};
+}
+s.di = FIXED_DI;
+
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  $("refresh").disabled = true;
+  $("status").textContent = "Consultando fontes…";
+  try {
+    const previous = { ...s };
+    const errors = {};
+    const retained = [];
+    const d = { checkedAt: new Date().toISOString(), errors, retained };
+
+    await Promise.all([
+      (async () => {
+        try {
+          d.selic = await loadSelic();
+        } catch {
+          errors.selic = true;
+        }
+      })(),
+      (async () => {
+        try {
+          const { treasury, liveComplete } = await loadTreasury(previous.treasury);
+          d.treasury = treasury;
+          if (!liveComplete) {
+            errors.treasury = true;
+            for (const p of PRODUCTS) {
+              if (treasury.some((x) => x.input.productId === p.productId)) retained.push(p.productId);
+            }
+          }
+        } catch {
+          errors.treasury = true;
+        }
+      })(),
+      (async () => {
+        try {
+          d.usd = await dollarQuote();
+        } catch {
+          errors.usd = true;
+        }
+      })(),
+      (async () => {
+        try {
+          d.btc = await bitcoinQuote();
+        } catch {
+          errors.btc = true;
+        }
+      })(),
+      (async () => {
+        try {
+          d.ipca = await inflationQuote();
+        } catch {
+          errors.ipca = true;
+        }
+      })(),
+    ]);
+
+    if (d.selic) s.selic = d.selic;
+    else if (previous.selic) {
+      s.selic = previous.selic;
+      retained.push("selic");
+    }
+    if (d.treasury?.length) s.treasury = mergeTreasury(previous.treasury, d.treasury);
+    else if (previous.treasury?.length) {
+      s.treasury = previous.treasury;
+      if (!retained.includes("prefixado") && !retained.includes("ipca-mais")) retained.push("treasury");
+    }
+    for (const k of ["usd", "btc", "ipca"]) {
+      if (d[k]) s[k] = d[k];
+      else if (previous[k]) {
+        s[k] = previous[k];
+        retained.push(k);
+      }
+    }
+    s.di = FIXED_DI;
+
+    try {
+      localStorage.setItem("radar-quotes-v1", JSON.stringify(s));
+    } catch {
+      errors.storage = true;
+    }
+
+    const errs = Object.keys(errors);
+    $("banner").style.display = errs.length ? "block" : "none";
+    $("banner").textContent = errs.length
+      ? errs
+          .map(
+            (k) =>
+              ({
+                selic: "Selic indisponível.",
+                treasury: "Tesouro indisponível.",
+                usd: "Dólar indisponível.",
+                btc: "Bitcoin indisponível.",
+                ipca: "IPCA indisponível.",
+                storage: "Armazenamento indisponível.",
+              })[k]
+          )
+          .filter(Boolean)
+          .join(" ") +
+        " Últimas cotações válidas mantidas. Confira a data em cada cartão; valores podem ser do último pregão."
+      : "";
+    $("status").className = "pill" + (errs.length ? " warn" : "");
+    $("status").textContent = errs.length ? "Últimos dados disponíveis" : "✓ Fontes consultadas";
+    $("check").textContent = "Consulta: " + date(d.checkedAt) + " · automática / 15 min";
+    last = Date.now();
+    render();
+  } catch {
+    $("status").className = "pill warn";
+    $("status").textContent = "Falha de conexão";
+    $("banner").style.display = "block";
+    $("banner").textContent =
+      "Não foi possível atualizar. Confira os horários dos dados anteriores. Nova tentativa automática em 15 minutos.";
+  } finally {
+    busy = false;
+    $("refresh").disabled = false;
+  }
+}
+
+$("refresh").addEventListener("click", refresh);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - last > 60000) refresh();
+});
+render();
+refresh();
+setInterval(refresh, 900000);
+
+</script>
+</body>
+</html>

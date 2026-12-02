@@ -2,9 +2,15 @@ name: DI1F32
 
 on:
   schedule:
-    # Off the top of the hour. GitHub often delays or drops :00/:15/:30/:45 slots,
-    # and this expression change re-registers a schedule that never enqueued a run.
-    - cron: "7,22,37,52 * * * *"
+    # Weekdays 09:07–18:52 America/Sao_Paulo. Minutes avoid :00, which GitHub
+    # often drops. The schedule runs as the user who last edited this cron;
+    # that user must have write access or GitHub enqueues nothing.
+    - cron: "7,22,37,52 9-18 * * 1-5"
+      timezone: America/Sao_Paulo
+    # Temporary probe so we can see whether a schedule event is delivered at all.
+    # Removed after the check. 22:40 and 22:55 BRT are outside the trading window.
+    - cron: "40,55 22 * * *"
+      timezone: America/Sao_Paulo
   workflow_dispatch:
   push:
     branches: [main]

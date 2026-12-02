@@ -204,8 +204,10 @@ def parse_curve_page(html, source):
         if text:
             volume = parse_contracts(text)
             break
+    # A session settlement has no clock. Stamp it at 18:30 so it ranks after
+    # the same day's intraday prints and before the next morning.
     clock = None
-    quoted_at = trade_iso + "T00:00:00-03:00"
+    quoted_at = trade_iso + "T18:30:00-03:00"
     consulted = re.search(r"consulta às\s+(\d{2}):(\d{2})", html)
     if consulted:
         clock = consulted.group(1) + ":" + consulted.group(2)

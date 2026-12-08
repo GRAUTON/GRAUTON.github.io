@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Fetch Prefixado 2032, IPCA+ 2040 and Selic into tesouro.json.
 
-Tesouro em Foco is tried first. Its live quotes are empty outside BRT market
-hours, and its history can lag the official close, so Tesouro Tracker is the
-fallback for the last price published by Tesouro Direto. An older quote never
-replaces a newer one already in tesouro.json. If every source fails, the file
-is left untouched and the process exits 0.
+The two bonds come from the official Tesouro Direto list
+(tesourodireto.com.br/o/c/rentabilidades/). Plain HTTP from a datacenter is
+usually refused, so Chrome reads the same JSON when the direct request fails.
+Tesouro em Foco and Tesouro Tracker fill a bond only when the official list
+does not. An older quote never replaces a newer one already in tesouro.json.
+If every source fails, the file is left untouched and the process exits 0.
 """
 
 import json
+import os
 import re
+import shutil
+import signal
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -28,6 +33,12 @@ BONDS = (
     ("prefixado", 2032, "https://tesourotracker.com/prefixado-2032/"),
     ("ipca-mais", 2040, "https://tesourotracker.com/ipca-2040/"),
 )
+OFFICIAL_NAMES = {
+    ("prefixado", 2032): "Tesouro Prefixado 2032",
+    ("ipca-mais", 2040): "Tesouro IPCA+ 2040",
+}
+OFFICIAL_URL = "https://www.tesourodireto.com.br/o/c/rentabilidades/?pageSize=100"
+FETCHER = Path(__file__).resolve().parent / "fetch_tesouro_direto.mjs"
 
 
 def fetch(url, payload=None):
@@ -183,7 +194,7 @@ def tracker_quote(product_id, year, url):
         br_number(prices.group(1)),
         rate_decimal(buy.group(2)),
         br_number(prices.group(2)),
-        "Tesouro Direto",
+        "Tesouro Tracker",
     )
 
 
@@ -230,6 +241,8 @@ def market_key(document):
                 product.get("productId"),
                 product.get("maturityYear"),
                 item.get("referenceDate"),
+                item.get("fetchedAt"),
+                item.get("source"),
                 buy.get("rate"),
                 buy.get("price"),
                 sell.get("rate"),
@@ -240,36 +253,192 @@ def market_key(document):
     return (tuple(rows), selic.get("effectiveDate"), selic.get("rate"))
 
 
+def finite(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def normalize_stamp(stamp):
+    if not isinstance(stamp, str) or not stamp:
+        return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def reference_day(stamp):
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(BRT)
+    return parsed.date().isoformat()
+
+
+def parse_official(document):
+    by_name = {}
+    for item in document.get("items") or []:
+        name = item.get("treasuryBondName")
+        if isinstance(name, str) and name:
+            by_name[name] = item
+    found = {}
+    for product_id, year, _url in BONDS:
+        item = by_name.get(OFFICIAL_NAMES[(product_id, year)])
+        if not item:
+            continue
+        buy_rate = finite(item.get("investmentProfitabilityFee"))
+        sell_rate = finite(item.get("redemptionProfitabilityFee"))
+        buy_price = finite(item.get("unitaryInvestmentValue"))
+        sell_price = finite(item.get("unitaryRedemptionValue"))
+        if None in (buy_rate, sell_rate, buy_price, sell_price):
+            continue
+        if not (0 < buy_rate < 100 and 0 < sell_rate < 100 and buy_price > 0 and sell_price > 0):
+            continue
+        fetched = normalize_stamp(item.get("dateModified") or item.get("dateCreated"))
+        found[(product_id, year)] = quote(
+            product_id,
+            year,
+            reference_day(fetched),
+            fetched,
+            round(buy_rate / 100, 6),
+            round(buy_price, 2),
+            round(sell_rate / 100, 6),
+            round(sell_price, 2),
+            "Tesouro Direto",
+        )
+    return found
+
+
+def load_direct():
+    request = urllib.request.Request(
+        OFFICIAL_URL,
+        headers={
+            "User-Agent": UA,
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+            "Referer": "https://www.tesourodireto.com.br/",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            status = response.status
+            body = response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        print(f"oficial direto HTTP {error.code}")
+        raise RuntimeError(f"HTTP {error.code}") from error
+    print(f"oficial direto HTTP {status}")
+    data = json.loads(body)
+    if not isinstance(data, dict) or not data.get("items"):
+        raise ValueError("resposta sem títulos")
+    return data
+
+
+def chrome_bin():
+    for key in ("CHROME_BIN", "CHROME_PATH"):
+        if os.environ.get(key):
+            return os.environ[key]
+    for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return ""
+
+
+def load_chrome():
+    binary = chrome_bin()
+    if not binary:
+        raise RuntimeError("Chrome ausente")
+    env = os.environ.copy()
+    env["CHROME_BIN"] = binary
+    proc = subprocess.Popen(
+        ["node", str(FETCHER)],
+        cwd=str(FETCHER.parent),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+        env=env,
+    )
+    try:
+        out, err = proc.communicate(timeout=120)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise TimeoutError("Chrome excedeu o tempo")
+    if err.strip():
+        print(err.strip(), file=sys.stderr)
+    if proc.returncode != 0:
+        detail = err.strip().splitlines()[-1] if err.strip() else "Chrome falhou"
+        raise RuntimeError(detail)
+    data = json.loads(out)
+    if not isinstance(data, dict) or not data.get("items"):
+        raise ValueError("Chrome sem títulos")
+    print("oficial via Chrome")
+    return data
+
+
+def load_official():
+    errors = []
+    for name, loader in (("direto", load_direct), ("chrome", load_chrome)):
+        try:
+            return loader()
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError, OSError) as error:
+            errors.append(f"{name}: {error}")
+            print(f"oficial {name} falhou: {error}", file=sys.stderr)
+    raise RuntimeError("; ".join(errors) or "oficial indisponível")
+
+
 def main():
     errors = []
+    official = {}
+    try:
+        official = parse_official(load_official())
+        missing_names = [f"{pid} {year}" for pid, year, _url in BONDS if (pid, year) not in official]
+        if missing_names:
+            print("oficial incompleto: " + ", ".join(missing_names), file=sys.stderr)
+    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError, OSError) as error:
+        errors.append(f"oficial: {error}")
+        print(f"oficial falhou: {error}", file=sys.stderr)
+
     live = {}
     history = {}
     tracked = {}
-    try:
-        live = em_foco_live()
-    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
-        errors.append(f"live: {error}")
-        print(f"live falhou: {error}", file=sys.stderr)
-    try:
-        history = em_foco_history()
-    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
-        errors.append(f"histórico: {error}")
-        print(f"histórico falhou: {error}", file=sys.stderr)
-    for product_id, year, url in BONDS:
+    missing = [bond for bond in BONDS if (bond[0], bond[1]) not in official]
+    if missing:
         try:
-            tracked[(product_id, year)] = tracker_quote(product_id, year, url)
+            live = em_foco_live()
         except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
-            errors.append(f"{product_id}: {error}")
-            print(f"{product_id} falhou: {error}", file=sys.stderr)
+            errors.append(f"live: {error}")
+            print(f"live falhou: {error}", file=sys.stderr)
+        try:
+            history = em_foco_history()
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
+            errors.append(f"histórico: {error}")
+            print(f"histórico falhou: {error}", file=sys.stderr)
+        for product_id, year, url in missing:
+            try:
+                tracked[(product_id, year)] = tracker_quote(product_id, year, url)
+            except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError, RuntimeError) as error:
+                errors.append(f"{product_id}: {error}")
+                print(f"{product_id} falhou: {error}", file=sys.stderr)
 
     current = None
     try:
         current = read_current()
     except (OSError, json.JSONDecodeError):
         current = None
-    chosen = stored_quotes(current)
-    for key in [(pid, year) for pid, year, _ in BONDS]:
-        chosen[key] = newer(newer(newer(chosen.get(key), history.get(key)), tracked.get(key)), live.get(key))
+    stored = stored_quotes(current)
+    chosen = {}
+    for product_id, year, _url in BONDS:
+        key = (product_id, year)
+        if key in official:
+            previous = stored.get(key)
+            if previous and previous.get("source") == "Tesouro Direto":
+                chosen[key] = newer(previous, official[key])
+            else:
+                chosen[key] = official[key]
+        else:
+            chosen[key] = newer(newer(newer(stored.get(key), history.get(key)), tracked.get(key)), live.get(key))
 
     if any(chosen.get((pid, year)) is None for pid, year, _ in BONDS):
         print("fontes do Tesouro incompletas; tesouro.json permanece como está", file=sys.stderr)

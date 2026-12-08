@@ -40,7 +40,7 @@
     <a href="https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes" target="_blank" rel="noopener">Banco Central · PTAX ↗</a>
     <a href="https://www.binance.com/pt-BR/trade/BTC_USDT?type=spot" target="_blank" rel="noopener">Binance · BTC/USDT ↗</a>
   </div>
-  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro: cotações do pregão e, fora do horário, o fechamento mais recente entre a fonte ao vivo, o arquivo do site e a última consulta salva, sem voltar a um dia anterior. DI: última taxa negociada do DI1F32, publicada a cada 15 minutos durante o pregão por um Cloudflare Worker a partir da Juros Futuros, com Taxas do Tesouro como reserva e di.json como backup. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
+  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro (IPCA+ 2040 e Prefixado 2032): taxas de compra e venda e PUs do Tesouro Direto, gravados no arquivo do site a cada 15 minutos nos dias úteis. Se essa fonte falhar, fica a cotação mais recente entre o arquivo, a última consulta salva e o Tesouro em Foco, sem trocar uma cotação oficial por outra mais antiga. DI: última taxa negociada do DI1F32, publicada a cada 15 minutos durante o pregão por um Cloudflare Worker a partir da Juros Futuros, com Taxas do Tesouro como reserva e di.json como backup. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
 </footer>
 </main>
 <script>
@@ -154,16 +154,30 @@ function betterQuote(a, b) {
   return b;
 }
 
+function pickTreasuryQuote(candidates) {
+  let official = null;
+  let other = null;
+  for (const item of candidates) {
+    if (!validTreasury(item)) continue;
+    if (item.source === "Tesouro Direto") official = betterQuote(official, item);
+    else other = betterQuote(other, item);
+  }
+  // Tesouro em Foco replaces the official list only after 45 minutes without a
+  // newer official quote. An older quote never replaces a fresher official one.
+  if (official && other && quoteTime(other) - quoteTime(official) > 45 * 60 * 1000) return other;
+  return official || other || null;
+}
+
 function bestQuotes(...groups) {
   return PRODUCTS.map((p) => {
-    let best = null;
+    const hits = [];
     for (const group of groups) {
       const hit = (group || []).find(
         (x) => x?.input?.productId === p.productId && Number(x?.input?.maturityYear) === p.maturityYear
       );
-      best = betterQuote(best, hit);
+      if (hit) hits.push(hit);
     }
-    return best;
+    return pickTreasuryQuote(hits);
   }).filter(Boolean);
 }
 
@@ -222,7 +236,12 @@ async function loadTreasury(previous, file) {
   }
   const liveQuotes = live
     .filter((x) => validTreasury(x))
-    .map((x) => ({ ...x, historical: false, fetchedAt: x.fetchedAt || new Date().toISOString() }));
+    .map((x) => ({
+      ...x,
+      historical: false,
+      source: x.source || "Tesouro em Foco",
+      fetchedAt: x.fetchedAt || new Date().toISOString(),
+    }));
   let history = [];
   const missing = PRODUCTS.filter((p) => !liveQuotes.some((x) => x.input?.productId === p.productId));
   if (missing.length) {
@@ -241,7 +260,14 @@ async function loadTreasury(previous, file) {
             .at(-1)
         )
         .filter(Boolean)
-        .map((x) => asClose({ ...x, referenceDate: x.input.referenceDate, historical: true }));
+        .map((x) =>
+          asClose({
+            ...x,
+            referenceDate: x.input.referenceDate,
+            historical: true,
+            source: x.source || "Tesouro em Foco",
+          })
+        );
     } catch {
       history = [];
     }

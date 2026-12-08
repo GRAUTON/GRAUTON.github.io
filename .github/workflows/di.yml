@@ -9,7 +9,7 @@ on:
       timezone: America/Sao_Paulo
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, cursor/tesouro-oficial-24e7]
 
 permissions:
   contents: write
@@ -30,8 +30,20 @@ jobs:
       - name: Fetch DI1F32
         run: python3 scripts/update_di.py
 
+      - name: Install Chrome
+        id: chrome
+        continue-on-error: true
+        uses: browser-actions/setup-chrome@v1
+        with:
+          install-dependencies: true
+
+      - name: Install quote fetcher
+        run: npm ci --prefix scripts
+
       - name: Fetch Tesouro
         run: python3 scripts/update_tesouro.py
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
 
       - name: Publish quotes
         run: |

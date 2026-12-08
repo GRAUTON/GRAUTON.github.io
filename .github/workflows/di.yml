@@ -9,7 +9,7 @@ on:
       timezone: America/Sao_Paulo
   workflow_dispatch:
   push:
-    branches: [main, cursor/tesouro-oficial-24e7]
+    branches: [main]
 
 permissions:
   contents: write

@@ -21,6 +21,15 @@ header{gap:16px;flex-wrap:wrap}
 .radar-alerts{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--green);color:var(--bg);font-weight:600;padding:10px 15px;border-radius:9px;min-height:44px}
 .radar-alerts:hover{background:#d6f9da;text-decoration:none}
 @media(max-width:600px){.radar-actions{width:100%;font-size:14px}.radar-actions>*{flex:1 0 auto}}
+.td-card{container-type:inline-size}
+.td-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.td-side{border-radius:10px;padding:11px 10px;background:#23353f;color:var(--ink);font-size:13px}
+.td-side.sell{background:#163e3c;color:#94eed6}
+.td-side strong{display:block;font-size:clamp(18px,8.6cqi,31px);letter-spacing:-.6px;font-weight:600;line-height:1.2;margin-top:6px;font-variant-numeric:tabular-nums}
+.td-card .details{margin-top:14px}
+.td-card .real{margin-bottom:5px}
+@media(max-width:650px){.td-card{grid-column:1/-1}}
+@container(max-width:245px){.td-side{font-size:11px;padding:9px 5px}}
 </style>
 </head>
 <body>
@@ -336,17 +345,21 @@ function row(a, b, c = "") {
 function td(id, title, label) {
   const x = s.treasury?.find((t) => t.input.productId === id);
   const ok = x?.found && Number.isFinite(Number(x.investorBuy?.rate));
-  const rate = (v) => (v == null ? "—" : fmt(Number(v) * 100) + "%");
+  const side = (name, value, cls) => {
+    const available = x?.found && value != null && String(value).trim() && Number.isFinite(Number(value));
+    const rate = available ? fmt(Number(value) * 100) + "%" : "—";
+    return '<div class="td-side ' + cls + '">' + name + '<strong>' + rate + '</strong></div>';
+  };
   return (
-    '<article class="card"><div class="eyebrow">TESOURO DIRETO · ' +
+    '<article class="card td-card"><div class="eyebrow">TESOURO DIRETO · ' +
     label +
     "</div><h2>" +
     title +
-    '</h2><div class="value">' +
-    (id === "ipca-mais" ? '<span class="real">IPCA +</span>' : "") +
-    (ok ? rate(x.investorBuy.rate) : "—") +
-    ' <span class="unit">a.a.</span></div><div class="details">' +
-    row("Taxa de venda", ok ? rate(x.investorSell?.rate) : "—") +
+    '</h2><span class="real">' + (id === "ipca-mais" ? "IPCA + taxa anual" : "Taxas anuais") + '</span>' +
+    '<div class="td-pair">' +
+    side("Compra", x?.investorBuy?.rate, "buy") +
+    side("Venda (alerta)", x?.investorSell?.rate, "sell") +
+    '</div><div class="details">' +
     row("PU de compra", ok ? money(x.investorBuy.price) : "—") +
     row("PU de venda", ok ? money(x.investorSell?.price) : "—") +
     '</div><div class="stamp">' +

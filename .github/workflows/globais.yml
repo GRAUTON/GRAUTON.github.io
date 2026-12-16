@@ -19,7 +19,7 @@ jobs:
           python3 - <<'PY'
           import urllib.request as u, json, os, base64, re, datetime as dt
           def get(url):
-              return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=40).read(3000000)
+              return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=12).read(3000000)
           url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/globais.json'
           headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Content-Type':'application/json'}
           try:
@@ -36,14 +36,18 @@ jobs:
                           value=float(json.loads(get('https://api.gold-api.com/price/XAU'))['price'])
                           stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
                       else:
-                          raw=get('https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500&cosd=2026-01-01').decode()
+                          raw=get('https://stooq.com/q/l/?s=%5Espx&i=d').decode()
+                          fields=raw.strip().split(',')
+                          assert fields[0]=='^SPX'
+                          raw=dt.datetime.strptime(fields[1],'%Y%m%d').date().isoformat()+','+fields[6]
                           day,price=next(line.split(',') for line in reversed(raw.splitlines()) if line.split(',')[-1].replace('.','').isdigit())
                           value=float(price)
                           stamp=int(dt.datetime.fromisoformat(day+'T16:00:00-05:00').timestamp())
                   else:
                       html=get('https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/').decode()
                       plain=' '.join(re.sub('<[^>]+>','',html).replace('&nbsp;',' ').split())
-                      match=re.search(r'latest update on (\d+ \w+ \d{4} \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
+                      print('CDS excerpt',repr(re.findall(r'.{0,90}(?:basis points|latest update|Brazil 5 Years).{0,90}',plain,re.I)[:6]))
+                      match=re.search(r'latest update on\s*(\d+ \w+ \d{4} \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
                       value=float(match[2])
                       stamp=int(dt.datetime.strptime(match[1],'%d %b %Y %H:%M').replace(tzinfo=dt.timezone.utc).timestamp())
                   assert 0<value<100000

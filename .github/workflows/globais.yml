@@ -1,6 +1,7 @@
 name: Indicadores globais
 on:
   push:
+    branches: [main]
     paths: ['.github/workflows/globais.yml']
   workflow_dispatch:
   schedule:
@@ -48,8 +49,11 @@ jobs:
                       data[key]=dict(value=value,time=stamp*1000)
               except Exception as e: print('::warning::',key,str(e))
           print('Disponíveis',list(data))
-          if before!=data:
-              payload=dict(message='Atualiza indicadores globais',content=base64.b64encode(json.dumps(data).encode()).decode())
+          ref=os.environ.get('GITHUB_REF','')
+          if ref!='refs/heads/main':
+              print('Não grava fora de main', ref)
+          elif before!=data:
+              payload=dict(message='Atualiza indicadores globais',content=base64.b64encode(json.dumps(data).encode()).decode(),branch='main')
               if old: payload['sha']=old['sha']
               u.urlopen(u.Request(url,data=json.dumps(payload).encode(),headers=headers,method='PUT'))
           PY

@@ -39,13 +39,15 @@ jobs:
                           import csv,io
                           raw=get('https://cdn.cboe.com/api/global/us_indices/daily_prices/SPX_History.csv').decode()
                           row=list(csv.DictReader(io.StringIO(raw)))[-1]
-                          value=float(row['CLOSE'])
+                          print(str(row)[:120]); value=float(row.get('CLOSE') or row['SPX'])
                           stamp=int(dt.datetime.strptime(row['DATE'],'%m/%d/%Y').replace(tzinfo=dt.timezone.utc,hour=21).timestamp())
                   else:
                       html=get('https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/').decode()
                       plain=' '.join(re.sub('<[^>]+>','',html).replace('&nbsp;',' ').split())
-                      print(re.findall(r'.{0,100}(?:\.ENDPOINT|\.ajax\(|fetch\(|historical\.js).{0,180}',html)[-6:])
-                      print(re.findall(r'<script[^>]+src="([^"]+)"',html)[-8:])
+                      table=get('https://www.worldgovernmentbonds.com/sovereign-cds/').decode()
+                      body=' '.join(re.sub('<[^>]+>',' ',table).split())
+                      print(re.findall(r'.{0,60}(?:Brazil|Last Update).{0,100}',body)[:3])
+                      print(re.findall(r'.{0,60}(?:historical|ajax|endpoint).{0,90}',html,re.I)[-6:])
                       match=re.search(r'latest update on\s*(\d+ \w+ \d{4} \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
                       value=float(match[2])
                       stamp=int(dt.datetime.strptime(match[1],'%d %b %Y %H:%M').replace(tzinfo=dt.timezone.utc).timestamp())

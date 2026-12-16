@@ -56,38 +56,19 @@ header{gap:16px;flex-wrap:wrap}
 <div id="banner" class="banner" role="alert"></div>
 <section id="cards" class="cards" aria-label="Indicadores monitorados"></section><style>
 #desk{margin:18px 0;display:grid;gap:14px;line-height:1.55}
-#desk .trio,#desk .fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-#desk label,#desk small{display:block;font-size:13px;color:var(--muted)}
-#desk input,#desk select{display:block;width:100%;min-width:0;padding:11px;border-radius:8px;color:var(--ink);background:var(--bg);border:1px solid #50616a;font:inherit;color-scheme:dark;margin:6px 0}
-#desk summary{font-size:18px;font-weight:650;cursor:pointer}
+#desk .trio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#desk small{display:block;font-size:13px;color:var(--muted)}
 #desk a,#desk b{color:var(--green)}
 #desk p{margin:10px 0}
 #desk .stat{font-size:24px;font-weight:650;margin:10px 0}
 #desk .card{min-width:0;overflow-wrap:anywhere}
-#desk .fields{margin:15px 0}
-#desk .hit{color:var(--green)}
-#desk .pending{color:var(--gold)}
 #desk nav{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
-@media(max-width:720px){#desk .trio,#desk .fields{grid-template-columns:1fr}#desk .card{padding:17px}}
+@media(max-width:720px){#desk .trio{grid-template-columns:1fr}#desk .card{padding:17px}}
 </style>
 <div id="desk">
-<section class="card"><div class="eyebrow">RESUMO INTELIGENTE · REGRAS LOCAIS</div><p id="brief"></p>
-<nav><a href="#targets">Oportunidades</a><a href="#sim">Simulador e saída</a><a href="#agenda">Calendário</a></nav></section>
-<small>Mercado global · coleta programada a cada 15 min de segunda a sexta, das 9h02 às 18h02 de Brasília. Podem ocorrer atrasos. S&P 500 pelo fechamento diário. CDS e ouro conforme a fonte.</small><div id="world" class="trio"></div>
-<section class="card" id="targets"><div class="eyebrow">RADAR DE OPORTUNIDADES</div>
-<div class="fields" id="goals"></div><small>Metas salvas neste navegador. O aviso aparece no painel enquanto aberto. Confira a data antes de operar.</small></section>
-<section class="card" id="sim"><div class="eyebrow">TESOURO DIRETO · UM LOTE POR VEZ</div><h2>Simulador e radar de saída</h2>
-<div class="fields">
-<label>Título<select id="asset"><option>Prefixado 2032</option><option>IPCA+ 2040</option></select></label>
-<label>Liquidação da compra<input type="date" id="startLot"></label>
-<label>Valor aplicado (R$)<input id="paid" inputmode="decimal"></label>
-<label>Quantidade de títulos<input id="qty" placeholder="Ex. 2,35" inputmode="decimal"></label>
-<label>Taxa de venda simulada (% a.a.)<input id="scenario" inputmode="decimal"></label>
-<label>Custos totais do título (R$)<input id="cost" value="0" inputmode="decimal"></label>
-<label>CDI acumulado (%)<input id="manualCDI" placeholder="Automático pelo BCB" inputmode="decimal"></label>
-</div>
-<p id="basis"></p><div id="result" aria-live="polite"></div>
-<small>Informe os dados da nota de compra. O cenário altera apenas a taxa na data da cotação. Estimativa por proporção de preços, com VNA constante no IPCA+ e prazo aproximado em anos corridos. IR regressivo sobre ganhos. Inclua custódia e outras despesas nos custos. Comparação com CDB sem taxas a 100% do CDI, da liquidação até a véspera da cotação. Mínimo de 30 dias para evitar IOF. Sem controle de ordem de venda entre lotes. Valor e quantidade ficam nesta tela. A consulta automática envia ao BCB somente o intervalo de datas.</small></section>
+<section class="card"><div class="eyebrow">RESUMO INTELIGENTE</div><p id="brief"></p>
+<nav><a href="#agenda">Calendário</a></nav></section>
+<small>Mercado global · coleta programada a cada 15 min de segunda a sexta, das 9h02 às 18h02 de Brasília. Podem ocorrer atrasos. S&P 500 pelo fechamento diário, em pontos do índice. Ouro à vista em dólar (US$) por onça troy.</small><div id="world" class="trio"></div>
 <section class="card" id="agenda"><div class="eyebrow">CALENDÁRIO ECONÔMICO · BRASIL E EUA</div><div id="events"></div>
 <nav><a href="https://www.bcb.gov.br/controleinflacao/copom">Copom</a><a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm">Fed</a><a href="https://www.ibge.gov.br/calendario/indicadores.html">IPCA e IPCA-15</a><a href="https://www.bcb.gov.br/publicacoes/focus">Focus</a><a href="https://www.bls.gov/schedule/">CPI e emprego</a></nav></section>
 </div>
@@ -592,7 +573,7 @@ function render() {
     market("btc", "Bitcoin", "BTC / USDT", "USDT") +
     inflationCard() +
     projectionCard();
-    calculate();
+  overview();
 }
 
 let s = {};
@@ -744,84 +725,43 @@ $("refresh").addEventListener("click", () => refresh(true));
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && Date.now() - last > 60000) refresh(false);
 });
-const labels=['Bitcoin','Prefixado 2032','IPCA+ 2040'];
 const brDay=d=>d.split('-').reverse().join('/');
 const todayBR=()=>copomDate.format(new Date());
 const quote=i=>s.treasury?.find(q=>q.input.productId===PRODUCTS[i].productId);
-const num=id=>{let v=$(id).value.trim();return /^\d+(?:[.,]\d+)?$/.test(v)?Number(v.replace(',','.')):NaN};
-$('goals').innerHTML=labels.map((l,i)=>'<label>'+l+(i?' · mínimo % a.a.':' · máximo USDT')+'<input inputmode="decimal" placeholder="Definir meta" id="target'+i+'"><span id="hit'+i+'"></span></label>').join('');
-labels.forEach((l,i)=>{
- let e=$('target'+i);
- try{e.value=localStorage.getItem('goal-'+i)||''}catch{}
- e.oninput=()=>{try{localStorage.setItem('goal-'+i,e.value)}catch{}overview()}
-});
-let exitText='';
+function listedEvents(today){
+ return COPOM_CALENDAR.map(a=>[a[1],'Copom · Selic']).concat(['01-27','03-17','04-28','06-09','07-28','09-15','10-27','11-17'].map(d=>['2027-'+d,d==='10-27'?'Fed · estratégia':'Fed · juros EUA'])).filter(a=>a[0]>=today).sort((a,b)=>a[0].localeCompare(b[0])).slice(0,6);
+}
 function overview(){
  const today=todayBR();
- const events=COPOM_CALENDAR.map(a=>[a[1],'Copom · Selic']).concat(['01-27','03-17','04-28','06-09','07-28','09-15','10-27','11-17'].map(d=>['2027-'+d,d==='10-27'?'Fed · estratégia':'Fed · juros EUA'])).filter(a=>a[0]>=today).sort((a,b)=>a[0].localeCompare(b[0])).slice(0,6);
- $('events').innerHTML=events.map(([d,l])=>'<p><b>'+brDay(d)+'</b> · '+l+' · '+(d===today?'hoje':'em '+((Date.parse(d)-Date.parse(today))/86400000)+' dias')+'</p>').join('')||'Confira as próximas datas nos links oficiais.';
- let hits=[],rates=[];
- labels.forEach((l,i)=>{
- const q=i?quote(i-1):s.btc,v=i?Number(q?.investorBuy?.rate)*100:Number(q?.price),t=num('target'+i);
- let day=i?q?.referenceDate:q?.day||(q?.time?copomDate.format(new Date(q.time)):null);
- const ok=v>0&&t>0,hit=ok&&(i?v>=t:v<=t),el=$('hit'+i);
- if(hit)hits.push(l+(day!==today?' (último dado)':''));
- if(i&&v>0)rates.push(l+' a '+fmt(v)+'%'+(day&&day!==today?' ('+brDay(day)+')':''));
- el.className=hit?'hit':'pending';
- el.textContent=v>0?fmt(v)+(i?'%':' USDT')+' · '+(day?brDay(day):'sem data')+' · '+(hit?'Meta atingida':ok?'Faltam '+fmt(Math.abs(t-v),i?3:2)+(i?' p.p.':' USDT'):'Sem meta válida'):'Sem cotação';
+ const events=listedEvents(today);
+ const eventsEl=$('events');
+ if(eventsEl) eventsEl.innerHTML=events.map(([d,l])=>'<p><b>'+brDay(d)+'</b> · '+l+' · '+(d===today?'hoje':'em '+((Date.parse(d)-Date.parse(today))/86400000)+' dias')+'</p>').join('')||'Confira as próximas datas nos links oficiais.';
+ const rates=[];
+ [['Prefixado 2032',0],['IPCA+ 2040',1]].forEach(([label,i])=>{
+  const q=quote(i),v=Number(q?.investorBuy?.rate)*100;
+  if(!(v>0)) return;
+  const day=q?.referenceDate;
+  rates.push(label+' a '+fmt(v)+'%'+(day&&day!==today?' ('+brDay(day)+')':''));
  });
- $('brief').textContent=[rates.length?'Últimas taxas de compra — '+rates.join(' e ')+'.':'',hits.length?'Metas atingidas — '+hits.join(', ')+'.':'Nenhuma meta atingida com os dados disponíveis.',exitText,events.length?'Próximo evento listado — '+events[0][1]+' em '+brDay(events[0][0])+'.':''].join(' ');
+ const brief=$('brief');
+ if(!brief) return;
+ const parts=[];
+ if(rates.length) parts.push('Últimas taxas de compra — '+rates.join(' e ')+'.');
+ if(events.length) parts.push('Próximo evento listado — '+events[0][1]+' em '+brDay(events[0][0])+'.');
+ brief.textContent=parts.join(' ');
 }
-let cdiKey='',cachedRate,timer;
-function calculate(){
- exitText='';overview();
- const i=$('asset').selectedIndex,q=quote(i),pu=+q?.investorSell?.price,r=+q?.investorSell?.rate,d=q?.referenceDate,start=$('startLot').value;
- const out=$('result'),days=(Date.parse(d)-Date.parse(start))/86400000;
- out.innerHTML='';
- $('basis').textContent=pu>0&&r>0&&d?'Venda em '+brDay(d)+' · PU '+money(pu)+' · '+fmt(r*100)+'% a.a.':'Venda indisponível';
- if(!(pu>0&&r>0&&d))return;
- $('scenario').placeholder=fmt(r*100);
- const amount=num('paid'),qty=num('qty'),fees=num('cost'),rate=$('scenario').value?num('scenario')/100:r;
- if(!start||!(amount>0&&qty>0&&fees>=0&&rate>=0)){out.textContent='Preencha a data, o valor e a quantidade. Use números sem separador de milhar.';return}
- if(days<30||days>3650){out.textContent='Use uma aplicação entre 30 dias e 10 anos antes da cotação.';return}
- const years=(Date.parse(i?'2040-08-15':'2032-01-01')-Date.parse(d))/31557600000;
- const tax=days<=180?.225:days<=360?.20:days<=720?.175:.15;
- const gross=qty*pu,sim=gross*((1+r)/(1+rate))**years;
- const ir=v=>Math.max(0,v-amount)*tax,net=v=>v-ir(v)-fees;
- const line=(l,v)=>'<p>'+l+' <b>'+v+'</b></p>';
- out.innerHTML=line('Venda bruta',money(gross))+line('IR estimado ('+fmt(tax*100,1)+'%)',money(ir(gross)))+line('Venda líquida',money(net(gross)))+line('Resultado líquido',money(net(gross)-amount))+line('Cenário a '+fmt(rate*100)+'% · líquido',money(net(sim)))+line('Variação frente à venda atual',money(net(sim)-net(gross)));
- const key=start+d;
- if(key!==cdiKey&&!$("manualCDI").value){
- cdiKey=key;cachedRate=undefined;clearTimeout(timer);
- timer=setTimeout(async()=>{
- try{
- let end=new Date(Date.parse(d)-86400000).toISOString().slice(0,10);
- let rows=await marketJson('https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial='+brDay(start)+'&dataFinal='+brDay(end));
- if(key!==cdiKey)return;
- const dates=rows.map(x=>Date.parse(x.data.split('/').reverse().join('-')));
- if(rows.length<days*.58||dates[0]!==Date.parse(start)||Date.parse(d)-dates.at(-1)>5*86400000||dates.some((v,j)=>!v||v>=Date.parse(d)||(j&&(v<=dates[j-1]||v-dates[j-1]>5*86400000))||!(+rows[j].valor>=0&&+rows[j].valor<1)))throw Error();
- cachedRate=100*(rows.reduce((p,x)=>p*(1+Number(x.valor)/100),1)-1);
- }catch{if(key!==cdiKey)return;cachedRate=null}
- calculate()
- },600)}
- const manual=$('manualCDI').value!=='',cd=manual?num('manualCDI'):cachedRate;
- if(!Number.isFinite(cd)){out.innerHTML+=line('Radar de saída',!manual&&cd===undefined?'Consultando CDI…':'Informe o CDI acumulado do período.');return}
- const benchmark=amount*(1+cd/100*(1-tax)),gap=net(gross)-benchmark,required=amount+(benchmark-amount+fees)/(1-tax),eq=(1+r)*(gross/required)**(1/years)-1;
- exitText='Lote selecionado — '+money(Math.abs(gap))+(Math.abs(gap)<.005?' de diferença para':gap>0?' acima de':' abaixo de')+' 100% do CDI.';
- out.innerHTML+=line('CDI acumulado '+(manual?'informado':'BCB'),fmt(cd,4)+'%')+line('CDB líquido',money(benchmark))+line('Taxa de equilíbrio estimada',fmt(eq*100,4)+'% a.a.')+line('Cenário menos CDB',money(net(sim)-benchmark))+line('',exitText);
- overview()
-}
-$('sim').addEventListener('input',calculate);
 
 let globals={};
 function drawWorld(){
- $('world').innerHTML=[
- ['sp','S&P 500','pontos · SPX','https://www.cboe.com/us/indices/dashboard/spx/'],
- ['risk','Risco Brasil','CDS 5 anos · pontos-base','https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/'],
- ['gold','Ouro','USD / onça troy · XAU','https://gold-api.com/']
- ].map(([key,title,unit,url])=>{
+ const world=$('world');
+ if(!world) return;
+ world.innerHTML=[
+ ['sp','S&P 500','índice em pontos · SPX','https://www.cboe.com/us/indices/dashboard/spx/','pontos','O valor é o índice em pontos, não um preço em reais. As ações que o compõem são cotadas em dólar (US$). O número não é convertido.'],
+ ['gold','Ouro','em dólar (US$) por onça troy','https://gold-api.com/','US$','Cotação à vista em dólar (US$) por onça troy.']
+ ].map(([key,title,unit,url,suffix,note])=>{
  const x=globals[key],ok=x?.value>0&&x.time>0;
- return '<article class="card"><div class="eyebrow">'+unit+'</div><h2>'+title+'</h2><div class="stat">'+(ok?fmt(x.value):'Indisponível')+'</div><small>'+(ok?(Date.now()-x.time>86400000?'Último dado · ':'')+(key==='gold'?'Consulta · ':key==='sp'?'Fechamento · ':'')+(key==='sp'?brDay(copomDate.format(new Date(x.time))):date(x.time)):'Sem dado validado')+'</small><a href="'+url+'" target="_blank" rel="noopener">Consultar fonte ↗</a></article>'
+ const when=ok?(Date.now()-x.time>86400000?'Último dado · ':'')+(key==='gold'?'Consulta · ':'Fechamento · ')+(key==='sp'?brDay(copomDate.format(new Date(x.time))):date(x.time)):'Sem dado validado';
+ return '<article class="card"><div class="eyebrow">'+unit+'</div><h2>'+title+'</h2><div class="stat">'+(ok?fmt(x.value)+' <span class="unit">'+suffix+'</span>':'Indisponível')+'</div>'+(note?'<p>'+note+'</p>':'')+'<small>'+when+'</small><a href="'+url+'" target="_blank" rel="noopener">Consultar fonte ↗</a></article>'
  }).join('')
 }
 async function externalQuotes(){
@@ -831,7 +771,6 @@ async function externalQuotes(){
  }
 }
 
-calculate();
 render();
 refresh(false);
 setInterval(() => refresh(false), 900000);

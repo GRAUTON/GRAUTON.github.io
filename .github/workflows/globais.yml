@@ -18,7 +18,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import urllib.request as u, json, os, base64, re, datetime as dt
+          import urllib.request as u, json, os, base64, datetime as dt
           def get(url):
               return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=12).read(3000000)
           url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/globais.json'
@@ -30,7 +30,8 @@ jobs:
               if e.code!=404: raise
               old={}; data={}
           before=data.copy()
-          for key,symbol in [('sp','%5EGSPC'),('gold','GC%3DF'),('risk',None)]:
+          data.pop('risk', None)
+          for key,symbol in [('sp','%5EGSPC'),('gold','GC%3DF')]:
               try:
                   if symbol:
                       if key=='gold':
@@ -42,16 +43,6 @@ jobs:
                           row=list(csv.DictReader(io.StringIO(raw)))[-1]
                           value=float(row.get('CLOSE') or row['SPX'])
                           stamp=int(dt.datetime.strptime(row['DATE'],'%m/%d/%Y').replace(tzinfo=dt.timezone.utc,hour=21).timestamp())
-                  else:
-                      import subprocess
-                      env={k:v for k,v in os.environ.items() if k in ('HOME','PATH','LANG')}
-                      html=subprocess.run(['google-chrome','--headless','--disable-gpu','--dump-dom','--virtual-time-budget=14000','https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/'],env=env,capture_output=True,timeout=38,check=True).stdout.decode()
-                      plain=' '.join(re.sub('<[^>]+>','',html).replace('&nbsp;',' ').split())
-                      print(re.findall('As of the latest update.{0,180}',plain)[:1])
-                      match=re.search(r'latest update on\s*(\d+ \w+ \d{4},? \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
-                      if not match: raise ValueError('CDS sem observação datada')
-                      value=float(match[2])
-                      stamp=int(dt.datetime.strptime(match[1].replace(',',''),'%d %b %Y %H:%M').replace(tzinfo=dt.timezone.utc).timestamp())
                   assert 0<value<100000
                   if stamp>=data.get(key,{}).get('time',0)/1000:
                       data[key]=dict(value=value,time=stamp*1000)

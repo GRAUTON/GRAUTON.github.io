@@ -32,18 +32,23 @@ jobs:
           for key,symbol in [('sp','%5EGSPC'),('gold','GC%3DF'),('risk',None)]:
               try:
                   if symbol:
-                      meta=json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=5d'))['chart']['result'][0]['meta']
-                      value=float(meta['regularMarketPrice'])
-                      stamp=int(meta['regularMarketTime'])
+                      if key=='gold':
+                          value=float(json.loads(get('https://api.gold-api.com/price/XAU'))['price'])
+                          stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
+                      else:
+                          raw=get('https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500&cosd=2026-01-01').decode()
+                          day,price=next(line.split(',') for line in reversed(raw.splitlines()) if line.split(',')[-1].replace('.','').isdigit())
+                          value=float(price)
+                          stamp=int(dt.datetime.fromisoformat(day+'T16:00:00-05:00').timestamp())
                   else:
-                      html=get('https://www.investing.com/rates-bonds/brazil-cds-5-years-usd').decode()
-                      assert 'Brazil CDS 5' in html
-                      value=float(re.search(r'data-test="instrument-price-last"[^>]*>([0-9.]+)<',html)[1])
+                      html=get('https://br.investing.com/rates-bonds/brazil-cds-5-years-usd').decode()
+                      assert 'Brasil CDS 5' in html
+                      value=float(re.search(r'data-test="instrument-price-last"[^>]*>([0-9.,]+)<',html)[1].replace(".","").replace(",","." ))
                       stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
                   assert 0<value<100000
                   if key!='risk' or data.get(key,{}).get('value')!=value:
                       data[key]=dict(value=value,time=stamp*1000)
-              except Exception as e: print('::warning::',key,type(e).__name__)
+              except Exception as e: print('::warning::',key,str(e))
           print('Disponíveis',list(data))
           if before!=data:
               payload=dict(message='Atualiza indicadores globais',content=base64.b64encode(json.dumps(data).encode()).decode())

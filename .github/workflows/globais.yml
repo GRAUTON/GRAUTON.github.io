@@ -36,23 +36,15 @@ jobs:
                           value=float(json.loads(get('https://api.gold-api.com/price/XAU'))['price'])
                           stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
                       else:
-                          for source in ['https://fred.stlouisfed.org/data/SP500.txt','https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500','https://fred.stlouisfed.org/series/SP500']:
-                              try:
-                                  raw=get(source).decode()
-                                  matches=re.findall(r'(20\d\d-\d\d-\d\d)[,\s]+([\d.]+\.\d+)',raw)
-                                  if matches: day,price=matches[-1]
-                                  else:
-                                      day=re.search(r'id="meta-left-col".*?(20\d\d-\d\d-\d\d)',raw,re.S)[1]
-                                      price=re.search(r'class="series-meta-observation-value">([\d.,]+)',raw)[1].replace(',','')
-                                  value=float(price)
-                                  break
-                              except Exception as e: print(source,str(e))
-                          else: raise ValueError('SPX unavailable')
-                          stamp=int(dt.datetime.fromisoformat(day+'T16:00:00-05:00').timestamp())
+                          html=get('https://www.multpl.com/s-p-500-historical-prices/table/by-day').decode()
+                          plain=' '.join(re.sub('<[^>]+>',' ',html).split())
+                          day,price=re.search(r'([A-Z][a-z]{2} \d+, 20\d\d) ([\d,]+\.\d+)',plain).groups()
+                          value=float(price.replace(',',''))
+                          stamp=int(dt.datetime.strptime(day,'%b %d, %Y').replace(tzinfo=dt.timezone.utc,hour=21).timestamp())
                   else:
                       html=get('https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/').decode()
                       plain=' '.join(re.sub('<[^>]+>','',html).replace('&nbsp;',' ').split())
-                      print('references',re.findall(r'[^ "<>]{1,140}\.json',html)[-8:],re.findall(r'.{0,20}jsGlobalVars.{0,180}',html)[:2])
+                      print(re.findall(r'var jsGlobalVars = .{0,600}',html)[:1],re.findall(r'src="(https://www.worldgovernmentbonds.com/[^"]+\.js[^"]*)"',html)[-5:])
                       match=re.search(r'latest update on\s*(\d+ \w+ \d{4} \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
                       value=float(match[2])
                       stamp=int(dt.datetime.strptime(match[1],'%d %b %Y %H:%M').replace(tzinfo=dt.timezone.utc).timestamp())

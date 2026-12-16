@@ -1,0 +1,52 @@
+name: Indicadores globais
+on:
+  push:
+    paths: ['.github/workflows/globais.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 12-22 * * 1-5'
+permissions:
+  contents: write
+jobs:
+  quotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Atualizar fechamento e últimas cotações
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request as u, json, os, base64, re, datetime as dt
+          def get(url):
+              return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=15).read(3000000)
+          url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/globais.json'
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Content-Type':'application/json'}
+          try:
+              old=json.load(u.urlopen(u.Request(url,headers=headers)))
+              data=json.loads(base64.b64decode(old['content']))
+          except u.HTTPError as e:
+              if e.code!=404: raise
+              old=data={}
+          before=data.copy()
+          for key,symbol in [('sp','%5EGSPC'),('gold','GC%3DF'),('risk',None)]:
+              try:
+                  if symbol:
+                      meta=json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=5d'))['chart']['result'][0]['meta']
+                      value=float(meta['regularMarketPrice'])
+                      stamp=int(meta['regularMarketTime'])
+                  else:
+                      html=get('https://www.investing.com/rates-bonds/brazil-cds-5-years-usd').decode()
+                      assert 'Brazil CDS 5' in html
+                      value=float(re.search(r'data-test="instrument-price-last"[^>]*>([0-9.]+)<',html)[1])
+                      stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
+                  assert 0<value<100000
+                  if key!='risk' or data.get(key,{}).get('value')!=value:
+                      data[key]=dict(value=value,time=stamp*1000)
+              except Exception as e: print('::warning::',key,type(e).__name__)
+          print('Disponíveis',list(data))
+          if before!=data:
+              payload=dict(message='Atualiza indicadores globais',content=base64.b64encode(json.dumps(data).encode()).decode())
+              if old: payload['sha']=old['sha']
+              u.urlopen(u.Request(url,data=json.dumps(payload).encode(),headers=headers,method='PUT'))
+          PY

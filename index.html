@@ -73,7 +73,7 @@ header{gap:16px;flex-wrap:wrap}
 <div id="desk">
 <section class="card"><div class="eyebrow">RESUMO INTELIGENTE · REGRAS LOCAIS</div><p id="brief"></p>
 <nav><a href="#targets">Oportunidades</a><a href="#sim">Simulador e saída</a><a href="#agenda">Calendário</a></nav></section>
-<small>Mercado global · coleta a cada 30 min em dias úteis, das 9h às 19h59 de Brasília. Confira a referência de cada fonte.</small><div id="world" class="trio"></div>
+<small>Mercado global · coleta programada a cada 15 min de segunda a sexta, das 9h02 às 18h02 de Brasília. Podem ocorrer atrasos. S&P 500 pelo fechamento diário. CDS e ouro conforme a fonte.</small><div id="world" class="trio"></div>
 <section class="card" id="targets"><div class="eyebrow">RADAR DE OPORTUNIDADES</div>
 <div class="fields" id="goals"></div><small>Metas salvas neste navegador. O aviso aparece no painel enquanto aberto. Confira a data antes de operar.</small></section>
 <section class="card" id="sim"><div class="eyebrow">TESOURO DIRETO · UM LOTE POR VEZ</div><h2>Simulador e radar de saída</h2>
@@ -619,6 +619,7 @@ async function refresh(manual) {
     return;
   }
   busy = true;
+  externalQuotes();
   $("refresh").disabled = true;
   $("refresh").textContent = "Atualizando…";
   $("status").className = "pill";
@@ -829,7 +830,7 @@ async function externalQuotes(){
  try{globals=await marketJson(url+'?t='+Date.now());drawWorld();break}catch{}
  }
 }
-externalQuotes();setInterval(externalQuotes,900000);
+
 calculate();
 render();
 refresh(false);

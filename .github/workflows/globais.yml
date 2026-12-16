@@ -19,7 +19,7 @@ jobs:
           python3 - <<'PY'
           import urllib.request as u, json, os, base64, re, datetime as dt
           def get(url):
-              return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=15).read(3000000)
+              return u.urlopen(u.Request(url, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}), timeout=40).read(3000000)
           url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/globais.json'
           headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Content-Type':'application/json'}
           try:
@@ -27,7 +27,7 @@ jobs:
               data=json.loads(base64.b64decode(old['content']))
           except u.HTTPError as e:
               if e.code!=404: raise
-              old=data={}
+              old={}; data={}
           before=data.copy()
           for key,symbol in [('sp','%5EGSPC'),('gold','GC%3DF'),('risk',None)]:
               try:
@@ -41,12 +41,13 @@ jobs:
                           value=float(price)
                           stamp=int(dt.datetime.fromisoformat(day+'T16:00:00-05:00').timestamp())
                   else:
-                      html=get('https://br.investing.com/rates-bonds/brazil-cds-5-years-usd').decode()
-                      assert 'Brasil CDS 5' in html
-                      value=float(re.search(r'data-test="instrument-price-last"[^>]*>([0-9.,]+)<',html)[1].replace(".","").replace(",","." ))
-                      stamp=int(dt.datetime.now(dt.timezone.utc).timestamp())
+                      html=get('https://www.worldgovernmentbonds.com/cds-historical-data/brazil/5-years/').decode()
+                      plain=' '.join(re.sub('<[^>]+>','',html).replace('&nbsp;',' ').split())
+                      match=re.search(r'latest update on (\d+ \w+ \d{4} \d+:\d+).*?Brazil 5 Years.{0,120}?stands at ([\d.]+) basis points',plain,re.I)
+                      value=float(match[2])
+                      stamp=int(dt.datetime.strptime(match[1],'%d %b %Y %H:%M').replace(tzinfo=dt.timezone.utc).timestamp())
                   assert 0<value<100000
-                  if key!='risk' or data.get(key,{}).get('value')!=value:
+                  if stamp>=data.get(key,{}).get('time',0)/1000:
                       data[key]=dict(value=value,time=stamp*1000)
               except Exception as e: print('::warning::',key,str(e))
           print('Disponíveis',list(data))

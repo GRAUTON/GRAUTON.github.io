@@ -1,20 +1,20 @@
 {
-  "fetchedAt": "2026-12-17T01:45:48Z",
+  "fetchedAt": "2026-12-17T17:52:53Z",
   "quotedAt": "2026-12-16T18:30:00-03:00",
   "source": "Juros Futuros",
   "tradeDate": "2026-12-16",
   "date": "16/12/2026",
   "time": null,
-  "previousDate": "2026-12-14",
+  "previousDate": null,
   "previousLabel": "Ajuste anterior",
   "fixed": false,
   "rows": [
     {
       "ticker": "DI1F32",
-      "rate": 13.96,
-      "previous_rate": 14.049,
-      "change_bp": -8.9,
-      "volume": 51991
+      "rate": 13.975,
+      "previous_rate": 13.986,
+      "change_bp": -1.1,
+      "volume": 10666
     }
   ]
 }

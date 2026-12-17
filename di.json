@@ -1,11 +1,11 @@
 {
-  "fetchedAt": "2026-12-17T17:52:53Z",
-  "quotedAt": "2026-12-16T18:30:00-03:00",
+  "fetchedAt": "2026-12-17T21:58:50Z",
+  "quotedAt": "2026-12-17T18:30:00-03:00",
   "source": "Juros Futuros",
-  "tradeDate": "2026-12-16",
-  "date": "16/12/2026",
+  "tradeDate": "2026-12-17",
+  "date": "17/12/2026",
   "time": null,
-  "previousDate": null,
+  "previousDate": "2026-12-16",
   "previousLabel": "Ajuste anterior",
   "fixed": false,
   "rows": [
@@ -14,7 +14,7 @@
       "rate": 13.975,
       "previous_rate": 13.986,
       "change_bp": -1.1,
-      "volume": 10666
+      "volume": 24012
     }
   ]
 }

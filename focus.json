@@ -1,0 +1,23 @@
+{
+  "fetchedAt": "2026-12-18T10:45:04Z",
+  "date": "2026-12-11",
+  "source": "BCB · Boletim Focus",
+  "baseCalculo": 0,
+  "years": [
+    {
+      "year": 2027,
+      "selic": 13.0,
+      "ipca": 5.3188
+    },
+    {
+      "year": 2028,
+      "selic": 11.0,
+      "ipca": 4.02
+    },
+    {
+      "year": 2029,
+      "selic": 10.5,
+      "ipca": 4.0
+    }
+  ]
+}

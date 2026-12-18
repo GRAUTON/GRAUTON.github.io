@@ -1,0 +1,54 @@
+name: Boletim Focus
+
+on:
+  schedule:
+    # The Focus bulletin is published on Mondays around 08:30 America/Sao_Paulo.
+    # Olinda also revises ExpectativasMercadoAnuais on later business days, so
+    # the fallback file is refreshed then too. Minutes avoid :00, which GitHub
+    # often drops. The schedule runs as the last user who edited this cron;
+    # that user must have write access or GitHub enqueues nothing.
+    - cron: "45 8 * * 1"
+      timezone: America/Sao_Paulo
+    - cron: "22 11 * * 1"
+      timezone: America/Sao_Paulo
+    - cron: "22 9 * * 2-5"
+      timezone: America/Sao_Paulo
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/focus.yml
+      - scripts/update_focus.py
+      - focus.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: focus
+  cancel-in-progress: false
+
+jobs:
+  focus:
+    # A commit made by this workflow must not start another run.
+    if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch Focus
+        run: python3 scripts/update_focus.py
+
+      - name: Publish Focus
+        run: |
+          if [ -z "$(git status --porcelain -- focus.json)" ]; then
+            echo "focus unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add focus.json
+          git commit -m "Atualiza projeções Focus"
+          git push

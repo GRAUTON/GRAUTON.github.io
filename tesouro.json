@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-18T14:13:39Z",
+  "fetchedAt": "2026-12-18T17:41:02Z",
   "source": "Tesouro Direto",
   "selic": {
     "rate": "0.1375",
@@ -14,14 +14,14 @@
       },
       "found": true,
       "referenceDate": "2026-12-18",
-      "fetchedAt": "2026-12-18T14:13:02Z",
+      "fetchedAt": "2026-12-18T17:41:01Z",
       "investorBuy": {
         "rate": 0.1401,
         "price": 519.14
       },
       "investorSell": {
         "rate": 0.1413,
-        "price": 516.14
+        "price": 516.41
       },
       "source": "Tesouro Direto"
     },
@@ -32,14 +32,14 @@
       },
       "found": true,
       "referenceDate": "2026-12-18",
-      "fetchedAt": "2026-12-18T14:13:02Z",
+      "fetchedAt": "2026-12-18T17:41:01Z",
       "investorBuy": {
-        "rate": 0.0709,
-        "price": 1893.0
+        "rate": 0.0708,
+        "price": 1895.4
       },
       "investorSell": {
-        "rate": 0.0721,
-        "price": 1862.52
+        "rate": 0.072,
+        "price": 1866.8
       },
       "source": "Tesouro Direto"
     }

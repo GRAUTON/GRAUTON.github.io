@@ -76,6 +76,7 @@ header{gap:16px;flex-wrap:wrap}
   <strong>Fontes e frequência</strong>
   <div class="sources">
     <a href="https://www.bcb.gov.br/controleinflacao/historicotaxasjuros" target="_blank" rel="noopener">Banco Central · Meta Selic ↗</a>
+    <a href="https://www.bcb.gov.br/publicacoes/focus" target="_blank" rel="noopener">Banco Central · Boletim Focus ↗</a>
     <a href="https://www.tesouroemfoco.com/api/" target="_blank" rel="noopener">Tesouro em Foco · API independente ↗</a>
     <a href="https://jurosfuturos.com/" target="_blank" rel="noopener">Juros Futuros · DI1F32 ↗</a>
     <a href="https://br.advfn.com/bolsa-de-valores/bmf/DI1F32/grafico/streaming" target="_blank" rel="noopener">ADVFN · DI1F32 ↗</a>
@@ -84,7 +85,7 @@ header{gap:16px;flex-wrap:wrap}
     <a href="https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes" target="_blank" rel="noopener">Banco Central · PTAX ↗</a>
     <a href="https://www.binance.com/pt-BR/trade/BTC_USDT?type=spot" target="_blank" rel="noopener">Binance · BTC/USDT ↗</a>
   </div>
-  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Tesouro (IPCA+ 2040 e Prefixado 2032): taxas de compra e venda e PUs do Tesouro Direto, gravados no arquivo do site a cada 15 minutos nos dias úteis. Se essa fonte falhar, fica a cotação mais recente entre o arquivo, a última consulta salva e o Tesouro em Foco, sem trocar uma cotação oficial por outra mais antiga. DI: última taxa negociada do DI1F32, publicada a cada 15 minutos durante o pregão por um Cloudflare Worker a partir da Juros Futuros, com Taxas do Tesouro como reserva e di.json como backup. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
+  <p>Selic: meta vigente definida pelo Copom, consultada automaticamente. Focus: medianas de Selic e IPCA ao fim de 2027, 2028 e 2029 no Boletim Focus, base de cálculo 0, consultadas na API Olinda. Se essa fonte falhar, fica a projeção mais recente entre o arquivo do site e a última consulta salva, sem trocar um boletim por outro mais antigo. Tesouro (IPCA+ 2040 e Prefixado 2032): taxas de compra e venda e PUs do Tesouro Direto, gravados no arquivo do site a cada 15 minutos nos dias úteis. Se essa fonte falhar, fica a cotação mais recente entre o arquivo, a última consulta salva e o Tesouro em Foco, sem trocar uma cotação oficial por outra mais antiga. DI: última taxa negociada do DI1F32, publicada a cada 15 minutos durante o pregão por um Cloudflare Worker a partir da Juros Futuros, com Taxas do Tesouro como reserva e di.json como backup. Taxas de ajuste diário não substituem a última negociação. Dólar: cotação comercial de compra, com PTAX de venda como referência quando a fonte principal falhar. Bitcoin: último preço no mercado à vista, em USDT, com a Kraken como fonte alternativa. O painel consulta as fontes ao abrir, ao voltar à página e a cada 15 minutos enquanto aberto. Fora do pregão, os valores podem representar a última sessão. Em fins de semana, feriados ou falhas das fontes, as últimas cotações válidas ficam salvas e sinalizadas, inclusive ao reabrir o painel. Sem cotações simuladas.</p>
 </footer>
 </main>
 <script>
@@ -113,6 +114,20 @@ const TESOURO_SEED = {
       investorBuy: { rate: 0.072, price: 1853.5 },
       investorSell: { rate: 0.0732, price: 1825.45 },
     },
+  ],
+};
+
+const FOCUS_YEARS = [2027, 2028, 2029];
+
+const FOCUS_SEED = {
+  date: "2026-12-11",
+  fetchedAt: "2026-12-11T11:30:00Z",
+  source: "BCB · Boletim Focus",
+  baseCalculo: 0,
+  years: [
+    { year: 2027, selic: 13, ipca: 5.3188 },
+    { year: 2028, selic: 11, ipca: 4.02 },
+    { year: 2029, selic: 10.5, ipca: 4 },
   ],
 };
 
@@ -548,18 +563,125 @@ function inflationCard() {
   );
 }
 
-const YEAR_END_PROJECTIONS = [
-  { year: 2027, selic: 12.25, ipca: 4.3 },
-  { year: 2028, selic: 10.5, ipca: 3.8 },
-  { year: 2029, selic: 10, ipca: 3.5 },
-];
+function focusRate(value) {
+  const rate = Number(value);
+  return Number.isFinite(rate) && rate > 0 && rate < 100 ? rate : null;
+}
+
+function normalizeFocus(data) {
+  if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data.date || "") || Number(data.baseCalculo) !== 0) return null;
+  const years = FOCUS_YEARS.map((year) => {
+    const item = (data.years || []).find((row) => Number(row?.year) === year);
+    const selic = focusRate(item?.selic);
+    const ipca = focusRate(item?.ipca);
+    return selic == null || ipca == null ? null : { year, selic, ipca };
+  });
+  if (years.some((item) => !item)) return null;
+  const fetchedAt = Number.isFinite(Date.parse(data.fetchedAt || "")) ? data.fetchedAt : data.date + "T12:00:00Z";
+  return { date: data.date, fetchedAt, source: "BCB · Boletim Focus", baseCalculo: 0, years };
+}
+
+function parseFocusPayload(payload) {
+  const rows = Array.isArray(payload?.value) ? payload.value : [];
+  const byDate = new Map();
+  for (const row of rows) {
+    if (Number(row?.baseCalculo) !== 0 || (row?.IndicadorDetalhe != null && row.IndicadorDetalhe !== "")) continue;
+    const indicator = row?.Indicador;
+    if (indicator !== "Selic" && indicator !== "IPCA") continue;
+    const year = Number(row?.DataReferencia);
+    if (!FOCUS_YEARS.includes(year) || !/^\d{4}-\d{2}-\d{2}$/.test(row?.Data || "")) continue;
+    const rate = focusRate(row?.Mediana);
+    if (rate == null) continue;
+    if (!byDate.has(row.Data)) byDate.set(row.Data, {});
+    const bucket = byDate.get(row.Data);
+    const key = year + ":" + indicator;
+    if (bucket[key] == null) bucket[key] = rate;
+  }
+  const dates = [...byDate.keys()].sort();
+  for (let i = dates.length - 1; i >= 0; i--) {
+    const bucket = byDate.get(dates[i]);
+    const years = FOCUS_YEARS.map((year) => {
+      const selic = bucket[year + ":Selic"];
+      const ipca = bucket[year + ":IPCA"];
+      return selic == null || ipca == null ? null : { year, selic, ipca };
+    });
+    if (years.some((item) => !item)) continue;
+    return normalizeFocus({
+      date: dates[i],
+      fetchedAt: new Date().toISOString(),
+      source: "BCB · Boletim Focus",
+      baseCalculo: 0,
+      years,
+    });
+  }
+  return null;
+}
+
+function focusUrl() {
+  const filter =
+    "baseCalculo eq 0 and (Indicador eq 'Selic' or Indicador eq 'IPCA') and (" +
+    FOCUS_YEARS.map((year) => "DataReferencia eq '" + year + "'").join(" or ") +
+    ")";
+  // Olinda rejects '+' for spaces, so this cannot use URLSearchParams.
+  return (
+    "https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/ExpectativasMercadoAnuais?" +
+    [
+      ["$filter", filter],
+      ["$orderby", "Data desc,DataReferencia asc"],
+      ["$top", String(FOCUS_YEARS.length * 2 * 6)],
+      ["$format", "json"],
+    ]
+      .map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value))
+      .join("&")
+  );
+}
+
+// A newer Focus survey wins. An older bulletin never replaces the latest saved release.
+function bestFocus(...list) {
+  return list.map(normalizeFocus).filter(Boolean).reduce((best, item) => {
+    if (!best || item.date > best.date) return item;
+    if (item.date < best.date) return best;
+    return (Date.parse(item.fetchedAt) || 0) >= (Date.parse(best.fetchedAt) || 0) ? item : best;
+  }, null);
+}
+
+async function loadFocus(previous) {
+  let live = null;
+  try {
+    live = parseFocusPayload(await marketJson(focusUrl(), 15000));
+  } catch {
+    live = null;
+  }
+  let file = null;
+  try {
+    file = await marketJson("./focus.json?t=" + Date.now());
+  } catch {
+    file = null;
+  }
+  const chosen = bestFocus(live, file, previous, FOCUS_SEED);
+  if (!chosen) throw Error("Focus indisponível");
+  return chosen;
+}
 
 function projectionCard() {
-  const pct = (v) => fmt(v) + "%";
+  const data = s.focus;
+  const pct = (value) => fmt(value) + "%";
+  const lines = FOCUS_YEARS.map((year) => {
+    const item = data?.years?.find((row) => Number(row.year) === year);
+    const text =
+      item && Number.isFinite(Number(item.selic)) && Number.isFinite(Number(item.ipca))
+        ? "Selic " + pct(item.selic) + " · IPCA " + pct(item.ipca)
+        : "—";
+    return row(String(year), text);
+  }).join("");
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(data?.date || "") ? data.date.split("-").reverse().join("/") : "";
+  const label = "Fonte: BCB · Boletim Focus" + (when ? " (" + when + ")" : "");
   return (
-    '<article class="card proj"><div class="eyebrow">GRAUTON · PROJEÇÃO</div><h2>Projeção Selic Final Ano (2027 em diante)</h2><div class="details">' +
-    YEAR_END_PROJECTIONS.map((p) => row(String(p.year), "Selic " + pct(p.selic) + " · IPCA " + pct(p.ipca))).join("") +
-    '</div><div class="stamp">Fonte: inflação IPCA</div></article>'
+    '<article class="card proj"><div class="eyebrow">BCB · FOCUS</div><h2>Projeção Selic Final Ano (2027 em diante)</h2><div class="details">' +
+    lines +
+    '</div><div class="stamp"><a href="https://www.bcb.gov.br/publicacoes/focus" target="_blank" rel="noopener">' +
+    esc(label) +
+    "</a></div></article>"
   );
 }
 
@@ -588,6 +710,7 @@ try {
 s.di = bestDi(s.di, FIXED_DI);
 s.treasury = bestQuotes(s.treasury, TESOURO_SEED.quotes);
 s.selic = bestSelic(s.selic, TESOURO_SEED.selic);
+s.focus = bestFocus(s.focus, FOCUS_SEED);
 
 function markChecked(when) {
   $("check").textContent = "Consulta: " + date(when, true) + " · automática / 15 min";
@@ -651,6 +774,13 @@ async function refresh(manual) {
       })(),
       (async () => {
         try {
+          d.focus = await loadFocus(previous.focus);
+        } catch {
+          errors.focus = true;
+        }
+      })(),
+      (async () => {
+        try {
           d.di = await loadDi();
         } catch {
           errors.di = true;
@@ -672,6 +802,8 @@ async function refresh(manual) {
       }
     }
     s.di = bestDi(d.di, previous.di, FIXED_DI) || FIXED_DI;
+    s.focus = d.focus || bestFocus(previous.focus, FOCUS_SEED);
+    if (!s.focus) errors.focus = true;
 
     try {
       localStorage.setItem("radar-quotes-v1", JSON.stringify(s));
@@ -691,6 +823,7 @@ async function refresh(manual) {
                 usd: "Dólar indisponível.",
                 btc: "Bitcoin indisponível.",
                 ipca: "IPCA indisponível.",
+                focus: "Focus indisponível.",
                 di: "DI indisponível.",
                 storage: "Armazenamento indisponível.",
               })[k]

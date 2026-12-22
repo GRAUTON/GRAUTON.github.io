@@ -58,19 +58,14 @@ header{gap:16px;flex-wrap:wrap}
 #desk{margin:18px 0;display:grid;gap:14px;line-height:1.55}
 #desk .trio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #desk small{display:block;font-size:13px;color:var(--muted)}
-#desk a,#desk b{color:var(--green)}
+#desk a{color:var(--green)}
 #desk p{margin:10px 0}
 #desk .stat{font-size:24px;font-weight:650;margin:10px 0}
 #desk .card{min-width:0;overflow-wrap:anywhere}
-#desk nav{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
 @media(max-width:720px){#desk .trio{grid-template-columns:1fr}#desk .card{padding:17px}}
 </style>
 <div id="desk">
 <small>Mercado global · coleta programada a cada 15 min de segunda a sexta, das 9h02 às 18h02 de Brasília. Podem ocorrer atrasos. S&P 500 pelo fechamento diário, em pontos do índice. Ouro à vista em dólar (US$) por onça troy.</small><div id="world" class="trio"></div>
-<section class="card"><div class="eyebrow">RESUMO INTELIGENTE</div><p id="brief"></p>
-<nav><a href="#agenda">Calendário</a></nav></section>
-<section class="card" id="agenda"><div class="eyebrow">CALENDÁRIO ECONÔMICO · BRASIL E EUA</div><div id="events"></div>
-<nav><a href="https://www.bcb.gov.br/controleinflacao/copom">Copom</a><a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm">Fed</a><a href="https://www.ibge.gov.br/calendario/indicadores.html">IPCA e IPCA-15</a><a href="https://www.bcb.gov.br/publicacoes/focus">Focus</a><a href="https://www.bls.gov/schedule/">CPI e emprego</a></nav></section>
 </div>
 <footer>
   <strong>Fontes e frequência</strong>
@@ -695,7 +690,6 @@ function render() {
     market("btc", "Bitcoin", "BTC / USDT", "USDT") +
     inflationCard() +
     projectionCard();
-  overview();
 }
 
 let s = {};
@@ -859,30 +853,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && Date.now() - last > 60000) refresh(false);
 });
 const brDay=d=>d.split('-').reverse().join('/');
-const todayBR=()=>copomDate.format(new Date());
-const quote=i=>s.treasury?.find(q=>q.input.productId===PRODUCTS[i].productId);
-function listedEvents(today){
- return COPOM_CALENDAR.map(a=>[a[1],'Copom · Selic']).concat(['01-27','03-17','04-28','06-09','07-28','09-15','10-27','11-17'].map(d=>['2027-'+d,d==='10-27'?'Fed · estratégia':'Fed · juros EUA'])).filter(a=>a[0]>=today).sort((a,b)=>a[0].localeCompare(b[0])).slice(0,6);
-}
-function overview(){
- const today=todayBR();
- const events=listedEvents(today);
- const eventsEl=$('events');
- if(eventsEl) eventsEl.innerHTML=events.map(([d,l])=>'<p><b>'+brDay(d)+'</b> · '+l+' · '+(d===today?'hoje':'em '+((Date.parse(d)-Date.parse(today))/86400000)+' dias')+'</p>').join('')||'Confira as próximas datas nos links oficiais.';
- const rates=[];
- [['Prefixado 2032',0],['IPCA+ 2040',1]].forEach(([label,i])=>{
-  const q=quote(i),v=Number(q?.investorBuy?.rate)*100;
-  if(!(v>0)) return;
-  const day=q?.referenceDate;
-  rates.push(label+' a '+fmt(v)+'%'+(day&&day!==today?' ('+brDay(day)+')':''));
- });
- const brief=$('brief');
- if(!brief) return;
- const parts=[];
- if(rates.length) parts.push('Últimas taxas de compra — '+rates.join(' e ')+'.');
- if(events.length) parts.push('Próximo evento listado — '+events[0][1]+' em '+brDay(events[0][0])+'.');
- brief.textContent=parts.join(' ');
-}
 
 let globals={};
 function drawWorld(){

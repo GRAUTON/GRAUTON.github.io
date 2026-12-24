@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-23T23:42:51Z",
+  "fetchedAt": "2026-12-24T18:40:46Z",
   "source": "Tesouro Direto",
   "selic": {
     "rate": "0.1375",
@@ -13,8 +13,8 @@
         "maturityYear": 2032
       },
       "found": true,
-      "referenceDate": "2026-12-23",
-      "fetchedAt": "2026-12-23T23:42:01Z",
+      "referenceDate": "2026-12-24",
+      "fetchedAt": "2026-12-24T18:40:02Z",
       "investorBuy": {
         "rate": 0.1375,
         "price": 526.17
@@ -31,8 +31,8 @@
         "maturityYear": 2040
       },
       "found": true,
-      "referenceDate": "2026-12-23",
-      "fetchedAt": "2026-12-23T23:42:01Z",
+      "referenceDate": "2026-12-24",
+      "fetchedAt": "2026-12-24T18:40:02Z",
       "investorBuy": {
         "rate": 0.0719,
         "price": 1874.51
